@@ -2,8 +2,8 @@
 
 const STORAGE_KEY = 'amber-studio-v1';
 const NAV = {
-  today: ['今天', '◎'], inspiration: ['选题库', '✧'], production: ['内容生产', '▤'],
-  home: ['发布日历', '▦'], matrix: ['账号管理', '▣'], review: ['数据复盘', '▥']
+  home: ['发布日历', '▦'], inspiration: ['选题库', '✧'], production: ['内容生产', '▤'],
+  matrix: ['账号管理', '▣'], review: ['数据复盘', '▥']
 };
 const RECORDS = {
   trend: ['大众情绪', '读者在聊什么、有什么问题'],
@@ -58,7 +58,7 @@ const content = document.querySelector('#content');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 let toastTimeout;
-let view = {page: 'today', filter: '', id: '', tab: 'draft'};
+let view = {page: 'home', filter: '', id: '', tab: 'draft'};
 let dbPromise;
 let calendarMonth = '';
 let selectedDay = '';
@@ -124,7 +124,7 @@ function render() {
   document.querySelector('#navigation').innerHTML = Object.entries(NAV).map(([key, [label, icon]]) =>
     `<button class="nav-item" data-nav="${key}" ${key === active ? 'aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${icon}</span>${label}</button>`
   ).join('');
-  const pages = {today, home, inspiration, production, matrix, review, assets, projects, style, editor};
+  const pages = {home, inspiration, production, matrix, review, assets, projects, style, editor};
   content.innerHTML = (storageError ? `<p class="note" role="alert">${esc(storageError)}</p>` : '') + pages[view.page]();
 }
 
@@ -213,29 +213,6 @@ function home() {
       ${section(prefix+'待发布商单',rows(ads,'暂无已定日期的商单。'),btn('添加商单','new-project','small','data-kind="商单"'))}
       ${section('未定发布日期',rows(unscheduled,'没有未排期的项目。'))}
     </div></div>`;
-}
-
-function today() {
-  const day = todayKey();
-  const active = newest(data.projects.filter(item => item.status !== '已发布')).slice(0,6);
-  const due = planningItems().filter(item => item.date && item.date <= day && item.status !== '已发布');
-  const ideas = newest(data.topics.filter(item => !item.projectId)).slice(0,6);
-  const start = (title, detail, attrs, primary = '') => `<button type="button" class="start-card ${primary}" ${attrs}><strong>${title}</strong><small>${detail}</small></button>`;
-  return head('今天','想发就直接开始，有想法就先记下来。') +
-    `<div class="start-grid">
-      ${start('发一条视频','口述或粘贴想法，直接进口播稿','data-action="new-project" data-format="视频笔记"','primary')}
-      ${start('发一篇图文','说清要讲什么，再排成分页','data-action="new-project" data-format="图文笔记"')}
-      ${start('记一个灵感','说几句，存进选题库','data-action="new-topic"')}
-    </div>
-    <div class="today-layout">
-      ${section('接着做',active.map(item => row(item.title,[item.format,item.status,item.expectedDate ? '预计 '+dateLabel(item.expectedDate) : ''].filter(Boolean).join(' · '),'open-project',
-        `data-id="${esc(item.id)}" data-tab="${item.format === FORMATS[1] ? 'production' : 'draft'}"`)).join('') || empty('还没有进行中的内容。'))}
-      <div class="stack">
-        ${due.length ? section('今天和已到期',due.map(item => planningRow(item,day)).join('')) : ''}
-        ${section('最近记下的灵感',ideas.map(item => row(item.title || '未命名灵感',(item.angle || item.rawIdea || '').split('\n')[0].replace(/^•\s*/,''),'edit-topic',`data-id="${esc(item.id)}"`,
-          btn('开始制作','topic-project','small',`data-id="${esc(item.id)}"`))).join('') || empty('选题库还是空的。'),btn('打开选题库','go-topic-bank','small'))}
-      </div>
-    </div>`;
 }
 
 function tabs(items, current, attribute) {
@@ -759,21 +736,12 @@ function recordForm(kind, item = {}) {
 }
 
 function topicForm(item = {}) {
-  const hasDetails = Boolean(item.title || item.angle);
   openDialog(item.id ? '编辑选题' : '新建选题',`<form data-form="topic" data-id="${esc(item.id)}">
-    ${editField('你想讲什么？','rawIdea',item.rawIdea,'textarea','autofocus maxlength="8000" class="idea-input" placeholder="比如：我最近跟一个播客主理人聊了聊，发现他每周最费时间的是找选题。我想讲我是怎么帮他把周报跑起来的……"')}
-    <div class="actions">${btn('开始口述','dictate-topic','small')}${btn('整理成词条','organize-topic','small')}</div>
-    <p class="subtle topic-status" data-topic-status aria-live="polite"></p>
-    <details class="topic-details" data-topic-summary ${hasDetails ? 'open' : 'hidden'}><summary>标题和词条</summary>
-      ${editField('选题标题','title',item.title,'text','maxlength="150"')}
-      ${editField('词条','angle',item.angle,'textarea')}
-    </details>
-    <details class="topic-details"><summary>详细设置</summary>
-      ${editField('给谁看','audience',item.audience)}
-      ${selectField('制作形式','format',FORMATS,item.format)}
-      ${item.projectId ? '<p class="subtle">此选题已进入制作，请在项目里管理排期。</p>' : planningFields(item)}
-      <label class="field">关联灵感与素材</label>${sourcePicker(item.links || [],false)}
-    </details>
+    ${editField('你想讲什么？','rawIdea',item.rawIdea || item.angle,'textarea','autofocus maxlength="8000" class="idea-input"')}
+    ${editField('标题（可留空，自动取第一句）','title',item.title,'text','maxlength="150"')}
+    ${selectField('选题类型','format',FORMATS,item.format)}
+    ${item.id ? '' : (item.links || []).map(key => `<input type="hidden" name="links" value="${esc(key)}">`).join('')}
+    ${item.projectId ? '<p class="subtle">此选题已进入制作，口播和排期请在项目里改。</p>' : ''}
     ${actions('保存选题',item.id && !item.projectId ? btn('删除选题','delete-topic','danger small',`data-id="${esc(item.id)}"`) : '')}
   </form>`);
 }
@@ -1516,9 +1484,7 @@ document.addEventListener('submit', async event => {
         const draft = topicDraft(rawIdea);
         const title = fields.title.trim() || draft.title;
         if (!title) throw new Error('先口述或输入一段选题想法。');
-        const record = {...fields,title,rawIdea,angle:fields.angle.trim() || draft.points,
-          audience:fields.audience.trim() || draft.audience,links:values.getAll('links'),time:Date.now()};
-        if (!current?.projectId) applySchedule(record,fields);
+        const record = {...fields,title,rawIdea,angle:draft.points,audience:current?.audience || draft.audience,links:values.getAll('links').length ? values.getAll('links') : current?.links || [],time:Date.now()};
         if (current) Object.assign(current,record); else data.topics.push({...record,id:id(),projectId:''});
         break;
       }
