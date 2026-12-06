@@ -271,3 +271,56 @@ dialog::backdrop { background: #24113766; }
 .review-table small { margin-top: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width:1050px) { .template-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } .matrix-layout { grid-template-columns: minmax(0,1fr); } }
 @media (max-width:540px) { .template-grid { grid-template-columns: minmax(0,1fr); } .matrix-row { flex-direction: column; gap: 8px; } }
+
+/* Entry points, accounts and creator monitoring */
+.start-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; margin-bottom: 18px; }
+.start-card { display: grid; gap: 5px; text-align: left; padding: 20px 22px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: var(--ink); }
+.start-card:hover { border-color: var(--accent); }
+.start-card strong { font-size: 19px; letter-spacing: -.02em; }
+.start-card small { color: var(--soft); font-size: 13px; }
+.start-card.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.start-card.primary small { color: #e6dcfb; }
+.start-card.primary:hover { background: var(--accent-dark); }
+.today-layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 16px; align-items: start; }
+.block-title { margin: 28px 0 12px; font-size: 20px; letter-spacing: -.02em; }
+.account-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; }
+.account-card { padding: 16px 18px; display: grid; gap: 10px; align-content: start; }
+.account-card .section-head { margin: 0; }
+.account-card h3 { margin: 0; font-size: 16px; }
+.account-card.idle { background: transparent; border-style: dashed; }
+.account-card p { margin: 0; }
+.account-line { display: flex; align-items: center; gap: 10px; }
+.account-line .row-main { flex: 1; }
+.account-line a { font-size: 13px; white-space: nowrap; }
+.account-stats { display: flex; gap: 16px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--soft); font-size: 12px; }
+.account-stats span { display: grid; }
+.account-stats strong { color: var(--ink); font-size: 16px; font-variant-numeric: tabular-nums; }
+.creator { display: flex; align-items: flex-start; gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); }
+.creator > input { margin-top: 13px; }
+.creator .avatar { width: 44px; height: 44px; flex: 0 0 auto; object-fit: cover; font-size: 15px; }
+.creator-main { flex: 1; min-width: 0; }
+.creator-main > small { display: block; color: var(--soft); font-size: 13px; margin-top: 2px; }
+.creator-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.creator-data { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 7px; font-size: 13px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.creator-notes { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.creator-notes li { display: flex; justify-content: space-between; gap: 12px; }
+.creator-notes a { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creator-notes small { color: var(--soft); white-space: nowrap; }
+@media (max-width:1050px) { .account-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } .today-layout { grid-template-columns: minmax(0,1fr); } }
+@media (max-width:620px) { .start-grid, .account-grid { grid-template-columns: minmax(0,1fr); } }
+
+/* Topic capture and script table */
+.capture .field { margin: 0; font-size: 17px; font-weight: 700; }
+.capture textarea { margin-top: 10px; min-height: 120px; font-weight: 400; font-size: 15px; }
+.capture-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.topic-row { align-items: flex-start; }
+.topic-row .row-main { flex: 1; }
+.clamp { display: -webkit-box !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.script-table { width: 100%; border-collapse: collapse; }
+.script-table th, .script-table td { border-top: 1px solid var(--line); padding: 12px 12px; vertical-align: top; text-align: left; white-space: pre-line; overflow-wrap: anywhere; }
+.script-table thead th { color: var(--soft); font-size: 13px; white-space: nowrap; border-top: 0; }
+.script-table td:nth-child(2) { width: 46%; }
+.script-table td:nth-child(3) { width: 34%; color: var(--soft); }
+.script-table .index, .script-table .timing { color: var(--soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.script-table .tools { white-space: nowrap; text-align: right; }
+.script-table .tools .button + .button { margin-left: 4px; }

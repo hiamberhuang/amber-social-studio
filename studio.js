@@ -2,8 +2,8 @@
 
 const STORAGE_KEY = 'amber-studio-v1';
 const NAV = {
-  home: ['发布日历', '▦'], inspiration: ['灵感来源', '✧'], production: ['内容生产', '▤'],
-  matrix: ['矩阵发布', '▣'], review: ['数据复盘', '▥']
+  today: ['今天', '◎'], inspiration: ['选题库', '✧'], production: ['内容生产', '▤'],
+  home: ['发布日历', '▦'], matrix: ['账号管理', '▣'], review: ['数据复盘', '▥']
 };
 const RECORDS = {
   trend: ['大众情绪', '读者在聊什么、有什么问题'],
@@ -53,11 +53,12 @@ try {
 }
 
 data.publications ||= [];
+data.accounts ||= [];
 const content = document.querySelector('#content');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 let toastTimeout;
-let view = {page: 'home', filter: '', id: '', tab: 'draft'};
+let view = {page: 'today', filter: '', id: '', tab: 'draft'};
 let dbPromise;
 let calendarMonth = '';
 let selectedDay = '';
@@ -123,7 +124,7 @@ function render() {
   document.querySelector('#navigation').innerHTML = Object.entries(NAV).map(([key, [label, icon]]) =>
     `<button class="nav-item" data-nav="${key}" ${key === active ? 'aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${icon}</span>${label}</button>`
   ).join('');
-  const pages = {home, inspiration, production, matrix, review, assets, projects, style, editor};
+  const pages = {today, home, inspiration, production, matrix, review, assets, projects, style, editor};
   content.innerHTML = (storageError ? `<p class="note" role="alert">${esc(storageError)}</p>` : '') + pages[view.page]();
 }
 
@@ -214,6 +215,29 @@ function home() {
     </div></div>`;
 }
 
+function today() {
+  const day = todayKey();
+  const active = newest(data.projects.filter(item => item.status !== '已发布')).slice(0,6);
+  const due = planningItems().filter(item => item.date && item.date <= day && item.status !== '已发布');
+  const ideas = newest(data.topics.filter(item => !item.projectId)).slice(0,6);
+  const start = (title, detail, attrs, primary = '') => `<button type="button" class="start-card ${primary}" ${attrs}><strong>${title}</strong><small>${detail}</small></button>`;
+  return head('今天','想发就直接开始，有想法就先记下来。') +
+    `<div class="start-grid">
+      ${start('发一条视频','口述或粘贴想法，直接进口播稿','data-action="new-project" data-format="视频笔记"','primary')}
+      ${start('发一篇图文','说清要讲什么，再排成分页','data-action="new-project" data-format="图文笔记"')}
+      ${start('记一个灵感','说几句，存进选题库','data-action="new-topic"')}
+    </div>
+    <div class="today-layout">
+      ${section('接着做',active.map(item => row(item.title,[item.format,item.status,item.expectedDate ? '预计 '+dateLabel(item.expectedDate) : ''].filter(Boolean).join(' · '),'open-project',
+        `data-id="${esc(item.id)}" data-tab="${item.format === FORMATS[1] ? 'production' : 'draft'}"`)).join('') || empty('还没有进行中的内容。'))}
+      <div class="stack">
+        ${due.length ? section('今天和已到期',due.map(item => planningRow(item,day)).join('')) : ''}
+        ${section('最近记下的灵感',ideas.map(item => row(item.title || '未命名灵感',(item.angle || item.rawIdea || '').split('\n')[0].replace(/^•\s*/,''),'edit-topic',`data-id="${esc(item.id)}"`,
+          btn('开始制作','topic-project','small',`data-id="${esc(item.id)}"`))).join('') || empty('选题库还是空的。'),btn('打开选题库','go-topic-bank','small'))}
+      </div>
+    </div>`;
+}
+
 function tabs(items, current, attribute) {
   return `<div class="tabs">${items.map(([key,label]) => `<button class="tab ${key === current ? 'active' : ''}" aria-pressed="${key === current}" ${attribute}="${key}">${label}</button>`).join('')}</div>`;
 }
@@ -246,7 +270,7 @@ async function loadWeekly() {
     }
     weeklyState = weeklyFeed ? 'ready' : 'empty';
   } catch { weeklyState = 'error'; }
-  if (view.page === 'inspiration' && (!view.filter || view.filter === 'radar')) render();
+  if (view.page === 'inspiration' && view.filter === 'radar') render();
 }
 
 async function loadBenchmarkGrowth() {
@@ -254,15 +278,19 @@ async function loadBenchmarkGrowth() {
     const response = await fetch(feedUrl('benchmark-growth.json'),{cache:'no-cache',credentials:'omit'});
     if (!response.ok) return;
     const feed = await response.json();
-    const days = (Date.parse(feed.end) - Date.parse(feed.start)) / 86400000;
-    if (feed.status !== 'ready' || days !== 7 || !safeLink(feed.sourceUrl) || !Array.isArray(feed.candidates)) return;
+    if (feed.status !== 'ready' || !/^\d{4}-\d\d-\d\d$/.test(feed.end || '') || !Array.isArray(feed.candidates)) return;
+    const compared = (Date.parse(feed.end) - Date.parse(feed.start)) / 86400000 === 7;
+    const count = n => Number.isSafeInteger(n) && n >= 0;
     const verified = new Map();
     for (const item of feed.candidates) {
-      if (typeof item.name !== 'string' || !item.name.trim() || !/^[a-f\d]{24}$/.test(item.id) ||
-        ![item.before,item.after].every(n => Number.isSafeInteger(n) && n >= 0) || item.after <= item.before) continue;
-      verified.set(item.id,{id:item.id,name:item.name,focus:item.focus || 'AI 内容',reason:item.reason || '',before:item.before,after:item.after});
+      if (typeof item.name !== 'string' || !item.name.trim() || !/^[a-f\d]{24}$/.test(item.id) || !count(item.after)) continue;
+      const notes = (Array.isArray(item.notes) ? item.notes : []).filter(note => typeof note?.title === 'string' && note.title.trim()).slice(0,3)
+        .map(note => ({title:note.title.trim().slice(0,80),url:safeLink(note.url),likes:count(note.likes) ? note.likes : null,date:typeof note.date === 'string' ? note.date.slice(0,10) : ''}));
+      verified.set(item.id,{id:item.id,name:item.name,focus:item.focus || 'AI 内容',reason:item.reason || '',after:item.after,
+        before:compared && count(item.before) ? item.before : null,avatar:safeLink(item.avatar),liked:count(item.liked) ? item.liked : null,notes});
     }
-    benchmarkGrowth = {...feed,candidates:[...verified.values()].sort((a,b) => (b.after-b.before)-(a.after-a.before)).slice(0,20)};
+    const gain = item => item.before === null ? -Infinity : item.after-item.before;
+    benchmarkGrowth = {...feed,compared,candidates:[...verified.values()].sort((a,b) => gain(b)-gain(a) || b.after-a.after).slice(0,30)};
     if (view.page === 'inspiration' && view.filter === 'benchmark' && !content.querySelector('[name="candidate"]:checked')) render();
   } catch { /* The editorial shortlist remains usable without a growth edition. */ }
 }
@@ -274,32 +302,52 @@ function recommendedAccounts() {
   return [...ranked,...BENCHMARK_CANDIDATES.filter(item => !rankedIds.has(item.id))];
 }
 
+function creatorCard(item, lead = '', tail = '') {
+  const avatar = safeLink(item.avatar);
+  const gain = typeof item.before === 'number' && typeof item.after === 'number' ? item.after-item.before : null;
+  const figures = [typeof item.after === 'number' ? `<span>${item.after.toLocaleString('zh-CN')} 粉丝</span>` : '',
+    gain === null ? '' : `<strong class="growth-value">近 7 天 ${gain >= 0 ? '+' : ''}${gain.toLocaleString('zh-CN')}</strong>`,
+    typeof item.liked === 'number' ? `<span>${item.liked.toLocaleString('zh-CN')} 赞藏</span>` : ''].filter(Boolean).join('');
+  const notes = (item.notes || []).map(note => `<li>${note.url ? `<a href="${esc(note.url)}" target="_blank" rel="noopener noreferrer">${esc(note.title)}</a>` : esc(note.title)}
+    <small>${esc([note.date,typeof note.likes === 'number' ? note.likes.toLocaleString('zh-CN')+' 赞' : ''].filter(Boolean).join(' · '))}</small></li>`).join('');
+  const links = [`<a href="${esc(item.profile || profileUrl(item.id))}" target="_blank" rel="noopener noreferrer">主页 ↗</a>`,
+    item.example ? `<a href="${esc(item.example)}" target="_blank" rel="noopener noreferrer">代表作 ↗</a>` : ''].join('');
+  return `<div class="creator">${lead}${avatar ? `<img class="avatar" src="${esc(avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="avatar">${esc(item.name.slice(0,1))}</span>`}
+    <div class="creator-main"><div class="creator-head"><strong>${esc(item.name)}</strong><span class="benchmark-links">${links}${tail}</span></div>
+      <small>${esc([item.focus,item.reason].filter(Boolean).join(' · '))}</small>
+      ${figures ? `<div class="creator-data">${figures}</div>` : ''}${notes ? `<ul class="creator-notes">${notes}</ul>` : ''}</div></div>`;
+}
+
 function benchmarkPanel() {
   const saved = newest(data.records.filter(item => item.kind === 'benchmark'));
   const added = new Set(saved.map(item => item.candidateId));
-  const candidates = recommendedAccounts().filter(item => !added.has(item.id));
-  const source = benchmarkGrowth?.candidates.length ? `<p class="subtle">${esc(benchmarkGrowth.start)} 至 ${esc(benchmarkGrowth.end)} · 有连续数据的候选按净增粉丝排序 · <a href="${esc(safeLink(benchmarkGrowth.sourceUrl))}" target="_blank" rel="noopener noreferrer">数据来源</a></p>` :
+  const all = recommendedAccounts();
+  const byId = new Map(all.map(item => [item.id,item]));
+  const candidates = all.filter(item => !added.has(item.id));
+  const link = safeLink(benchmarkGrowth?.sourceUrl);
+  const source = benchmarkGrowth?.candidates.length ? `<p class="subtle">${benchmarkGrowth.compared ? esc(benchmarkGrowth.start)+' 至 '+esc(benchmarkGrowth.end)+' · 按净增粉丝排序' : esc(benchmarkGrowth.end)+' 首期快照 · 下周起按 7 天净增粉丝排序'}${link ? ` · <a href="${esc(link)}" target="_blank" rel="noopener noreferrer">数据来源</a>` : ''}</p>` :
     '<p class="subtle">首批按内容方向推荐。有两期可比粉丝数后，这里会优先显示近 7 天涨粉候选。</p>';
-  const candidateRows = candidates.map(item => `<div class="benchmark-candidate">
-    <label><input type="checkbox" name="candidate" value="${esc(item.id)}"><span><strong>${esc(item.name)}</strong><small>${esc(item.focus)}${item.reason ? ' · '+esc(item.reason) : ''}</small></span></label>
-    <div class="benchmark-links">${typeof item.after === 'number' ? `<strong class="growth-value">近 7 天 +${(item.after-item.before).toLocaleString('zh-CN')}</strong>` : ''}
-    <a href="${esc(item.profile || profileUrl(item.id))}" target="_blank" rel="noopener noreferrer">主页 ↗</a>
-    ${item.example ? `<a href="${esc(item.example)}" target="_blank" rel="noopener noreferrer">代表作 ↗</a>` : ''}</div>
-  </div>`).join('');
-  return section('备选账号',source+(candidateRows ? `<form data-form="benchmark-picks" class="benchmark-picks">${candidateRows}<div class="actions"><button type="submit" class="button primary" disabled>加入对标</button></div></form>` : empty('本批备选账号已全部加入。'))) +
-    `<div class="production-list">${section('我的对标账号与代表作',saved.map(item => row(item.title,[item.account === item.title ? '' : item.account,item.format,item.notes].filter(Boolean).join(' · '),'edit-record',`data-id="${esc(item.id)}"`)).join('') || empty('勾选想长期参考的账号。'))}</div>`;
+  const candidateRows = candidates.map(item => creatorCard(item,`<input type="checkbox" name="candidate" value="${esc(item.id)}" aria-label="选择 ${esc(item.name)}">`)).join('');
+  const watching = saved.map(item => {
+    const live = byId.get(item.candidateId);
+    const edit = btn('备注','edit-record','small',`data-id="${esc(item.id)}"`);
+    return live ? creatorCard({...live,reason:item.notes || live.reason},'',edit) :
+      row(item.title,[item.account === item.title ? '' : item.account,item.format,item.notes].filter(Boolean).join(' · '),'edit-record',`data-id="${esc(item.id)}"`);
+  }).join('');
+  return section('长期关注',watching || empty('在下面勾选觉得不错的博主，每周会更新他们的粉丝数和近期笔记。')) +
+    `<div class="production-list">${section('本周涨粉候选',source+(candidateRows ? `<form data-form="benchmark-picks" class="benchmark-picks">${candidateRows}<div class="actions"><button type="submit" class="button primary" disabled>加入长期关注</button></div></form>` : empty('本期候选已全部加入长期关注。')))}</div>`;
 }
 
 function inspiration() {
-  const filter = view.filter || 'radar';
-  const choices = tabs([['radar','热点雷达'],['benchmark','对标账号'],['topics','选题库']],filter,'data-filter');
+  const filter = view.filter || 'topics';
+  const choices = tabs([['topics','我的选题'],['radar','热点雷达'],['benchmark','对标账号']],filter,'data-filter');
   if (filter === 'topics') {
-    return head('灵感来源','从想法和素材里挑出下一篇。',btn('＋ 新建选题','new-topic','primary')) + choices + topics();
+    return head('选题库','有想法先说出来存下，想做的时候一键开始制作。',btn('＋ 记一个灵感','new-topic','primary')) + choices + topics();
   }
   if (filter === 'benchmark') {
-    return head('灵感来源','勾选值得长期参考的创作者，保存他们的代表作和表达方式。',btn('＋ 添加对标','new-record','primary','data-kind="benchmark"')) + choices + benchmarkPanel();
+    return head('选题库','每周看 AI 赛道涨粉快的博主，觉得不错的加入长期关注。',btn('＋ 手动添加','new-record','primary','data-kind="benchmark"')) + choices + benchmarkPanel();
   }
-  return head('灵感来源','查看小红书 AI 周榜，收藏值得继续研究的话题和作品。') + choices + weeklyBoard();
+  return head('选题库','查看小红书 AI 周榜，收藏值得继续研究的话题和作品。') + choices + weeklyBoard();
 }
 
 function assets() {
@@ -312,8 +360,81 @@ function assets() {
 }
 
 function topics() {
-  return section('我的选题', newest(data.topics).map(item => row(item.title, [item.audience,item.angle].filter(Boolean).join(' · '), 'edit-topic', `data-id="${esc(item.id)}"`,
-      btn(item.projectId ? '打开项目' : '制作笔记',item.projectId ? 'open-project' : 'topic-project','small',`data-id="${esc(item.projectId || item.id)}"`))).join('') || empty('还没有选题。'));
+  const list = format => newest(data.topics.filter(item => (item.format || FORMATS[0]) === format)).map(item => {
+    const video = format === FORMATS[0];
+    const next = item.projectId ? btn('打开项目','open-project','small',`data-id="${esc(item.projectId)}" data-tab="${video ? 'production' : 'draft'}"`) :
+      btn(video ? '优化口播脚本' : '开始写图文','topic-project','small',`data-id="${esc(item.id)}"`);
+    return `<div class="row topic-row"><div class="row-main"><button class="row-link" data-action="edit-topic" data-id="${esc(item.id)}">${esc(item.title || '未命名选题')}</button>
+      <small class="clamp">${esc(item.rawIdea || item.angle || '')}</small></div>${next}</div>`;
+  }).join('');
+  return `<section class="card card-pad capture"><form data-form="topic-quick">
+      <label class="field">今天想讲什么？<textarea name="rawIdea" maxlength="8000" class="idea-input" placeholder="直接口述或打字，原话会按文本存下来。"></textarea></label>
+      <div class="capture-actions"><div class="actions">${btn('开始口述','dictate-topic','small')}<span class="subtle topic-status" data-topic-status aria-live="polite"></span></div>
+        <div class="actions"><button class="button" type="submit" value="${FORMATS[1]}">存为图文选题</button><button class="button primary" type="submit" value="${FORMATS[0]}">存为视频选题</button></div></div>
+    </form></section>
+    <div class="today-layout production-list">
+      ${section('视频选题',list(FORMATS[0]) || empty('还没有视频选题。'))}
+      ${section('图文选题',list(FORMATS[1]) || empty('还没有图文选题。'))}
+    </div>`;
+}
+
+function scriptSegments(text) {
+  let parts = String(text || '').split(/\n+/).map(part => part.trim()).filter(Boolean);
+  if (parts.length === 1 && parts[0].length > 120) {
+    const sentences = parts[0].match(/[^。！？!?]+[。！？!?]*/g) || parts;
+    parts = [];
+    for (const sentence of sentences) {
+      const piece = sentence.trim();
+      if (!piece) continue;
+      if (parts.length && (parts.at(-1)+piece).length <= 90) parts[parts.length-1] += piece; else parts.push(piece);
+    }
+  }
+  return parts;
+}
+
+function segmentsToShots(rows) {
+  return rows.map((item,index) => ({id:id(),title:'第 '+(index+1)+' 段',narration:item.narration || '',visual:item.visual || '',timing:item.timing || ''}));
+}
+
+function parseScriptTable(text) {
+  const source = String(text || '').trim();
+  if (!source) return [];
+  if (/^[\[{]/.test(source)) {
+    try {
+      const parsed = JSON.parse(source);
+      const list = Array.isArray(parsed) ? parsed : parsed.rows || parsed.shots || [];
+      return list.map(item => ({narration:String(item.narration ?? item['口播'] ?? '').trim(),visual:String(item.visual ?? item['画面'] ?? '').trim(),
+        timing:String(item.timing ?? item['时长'] ?? item['时间'] ?? '').trim()})).filter(item => item.narration || item.visual);
+    } catch { /* fall through to the table reader */ }
+  }
+  const lines = source.split('\n').map(line => line.trim()).filter(line => line.includes('|') || line.includes('\t'));
+  const cells = line => line.includes('|') ? line.replace(/^\||\|$/g,'').split('|').map(cell => cell.trim()) : line.split('\t').map(cell => cell.trim());
+  const table = lines.map(cells).filter(row => !row.every(cell => /^:?-{2,}:?$/.test(cell) || !cell));
+  if (!table.length) return [];
+  const find = (row,pattern) => row.findIndex(cell => pattern.test(cell));
+  let narration = find(table[0],/口播|台词|文案|脚本|字幕/), visual = find(table[0],/画面|镜头|视觉/), timing = find(table[0],/时长|时间|秒/);
+  const hasHeader = narration >= 0 || visual >= 0;
+  if (!hasHeader) { const offset = /^\d+$/.test(table[0][0]) ? 1 : 0; narration = offset; visual = offset+1; timing = offset+2; }
+  return table.slice(hasHeader ? 1 : 0).map(row => ({narration:row[narration] || '',visual:visual >= 0 ? row[visual] || '' : '',timing:timing >= 0 ? row[timing] || '' : ''}))
+    .map(item => ({...item,narration:item.narration.replace(/<br\s*\/?>/gi,'\n'),visual:item.visual.replace(/<br\s*\/?>/gi,'\n')})).filter(item => item.narration || item.visual);
+}
+
+function scriptPrompt(p) {
+  return ['把下面这段口述整理成小红书视频的口播脚本。','要求：保留我的观点和说话方式，删掉重复和口头语；每段只讲一个意思；开头三秒要有钩子。',
+    '只输出一个表格，三列：口播｜画面｜时长（秒）。画面写清楚这一段配什么：出镜口播、录屏、截图、实拍或字幕卡。','',
+    '标题：'+p.title,'','口述原文：',p.script || pieces(p).map(item => item.narration).filter(Boolean).join('\n')].join('\n');
+}
+
+function scriptTable(p) {
+  const shots = p.shots || [];
+  if (!shots.length) return empty(p.script?.trim() ? '口播稿还没有拆段。' : '先在「口播稿」里写下或口述内容。',p.script?.trim() ? btn('按口播稿拆段','split-script','small') : '');
+  return `<div class="table-scroll"><table class="script-table"><thead><tr><th scope="col">#</th><th scope="col">口播</th><th scope="col">画面</th><th scope="col">时长</th><th scope="col"></th></tr></thead><tbody>
+    ${shots.map((item,index) => {
+      const idAttr = `data-id="${esc(item.id)}"`;
+      return `<tr><td class="index">${index+1}</td><td>${esc(item.narration) || '<span class="subtle">待写口播</span>'}</td>
+        <td>${esc(item.visual) || '<span class="subtle">待配画面</span>'}${item.fileId ? `<div>${btn('预览片段','preview-piece','small',idAttr)}</div>` : ''}</td>
+        <td class="timing">${esc(item.timing)}</td><td class="tools">${btn('编辑','edit-piece','small',idAttr)}${index ? btn('↑','move-piece','small',`${idAttr} data-delta="-1" aria-label="上移"`) : ''}${index < shots.length-1 ? btn('↓','move-piece','small',`${idAttr} data-delta="1" aria-label="下移"`) : ''}</td></tr>`;
+    }).join('')}</tbody></table></div>`;
 }
 
 function noteTemplates() {
@@ -379,10 +500,40 @@ function savedPublication(projectId,platform) {
   return data.publications.find(item => item.projectId === projectId && item.platform === platform);
 }
 
+function accountCards() {
+  return `<div class="account-grid">${PLATFORMS.map(platform => {
+    const owned = data.accounts.filter(item => item.platform === platform);
+    const posts = data.publications.filter(item => item.platform === platform);
+    const waiting = data.projects.filter(item => item.status !== '已发布' && !savedPublication(item.id,platform) &&
+      (item.variants.some(v => v.platform === platform) || (item.matrixTargets || []).includes(platform))).length;
+    const last = posts.map(item => item.publishedDate).sort().pop();
+    const lines = owned.map(item => {
+      const link = safeLink(item.url);
+      const fans = item.followers === '' || item.followers == null ? '' : Number(item.followers).toLocaleString('zh-CN')+' 粉丝';
+      return `<div class="account-line"><span class="avatar">${esc(item.name.slice(0,1))}</span><div class="row-main">
+        <button type="button" class="row-link" data-action="edit-account" data-id="${esc(item.id)}">${esc(item.name)}</button>
+        <small>${esc([item.handle,fans,item.note].filter(Boolean).join(' · '))}</small></div>
+        ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">主页 ↗</a>` : ''}</div>`;
+    }).join('') || '<p class="subtle">还没有添加账号。</p>';
+    return `<section class="card account-card ${owned.length ? '' : 'idle'}"><div class="section-head"><h3>${platform}</h3>${btn('＋ 账号','new-account','small',`data-platform="${platform}"`)}</div>
+      ${lines}<div class="account-stats"><span><strong>${waiting}</strong>待发</span><span><strong>${posts.length}</strong>已发</span><span><strong>${last ? esc(dateLabel(last)) : '—'}</strong>最近发布</span></div>
+      ${posts.length ? `<div class="actions">${btn('看数据','review-platform','small',`data-platform="${platform}"`)}</div>` : ''}</section>`;
+  }).join('')}</div>`;
+}
+
+function accountForm(item = {}) {
+  openDialog(item.id ? '编辑账号' : '添加账号',`<form data-form="account" data-id="${esc(item.id)}">
+    <div class="columns">${selectField('平台','platform',PLATFORMS,item.platform)}${editField('账号名称','name',item.name,'text','required maxlength="60"')}</div>
+    <div class="columns">${editField('账号 ID','handle',item.handle,'text','maxlength="60"')}${editField('粉丝数','followers',item.followers,'number','min="0" step="1"')}</div>
+    ${editField('主页链接','url',item.url,'url')}
+    ${editField('定位与备注','note',item.note,'text','maxlength="120"')}
+    ${actions('保存账号',item.id ? btn('删除账号','delete-account','danger small',`data-id="${esc(item.id)}"`) : '')}</form>`);
+}
+
 function matrix() {
   const p = matrixProject();
-  const introduction = head('矩阵发布','选好平台，生成各平台草稿，打包后去对应平台发布。');
-  if (!p) return introduction + section('批量准备',empty('先创建一个内容项目。',btn('打开内容生产','open-production')));
+  const introduction = head('账号管理','管理各平台账号，把同一条内容准备成各平台的版本。',btn('＋ 添加账号','new-account','primary')) + accountCards() + '<h2 class="block-title">多平台发布</h2>';
+  if (!p) return introduction + section('发布准备',empty('还没有内容项目，写完一条再来分发。',btn('发一条','new-project','primary')));
   const picked = new Set(p.matrixTargets || ['小红书']);
   const label = (platform) => savedPublication(p.id,platform) ? '已记录发布' :
     p.variants.some(item => item.platform === platform) ? '已有草稿' : '待准备';
@@ -439,7 +590,7 @@ function review() {
         <small>${esc(item.platform)} · ${esc(item.publishedDate)} 发布</small>${item.insight ? `<small>${esc(item.insight)}</small>` : ''}</th>
         ${METRIC_FIELDS.map(([key]) => `<td>${displayedNumber(item.metrics?.[key])}</td>`).join('')}
         <td>${esc(item.observedAt || '—')}</td><td>${btn('录入数据','edit-review','small',`data-id="${esc(item.id)}"`)}</td></tr>`;
-    }).join('')}</tbody></table></div>` : empty('先在矩阵发布里记录一条已发布作品。',btn('打开矩阵发布','open-matrix','small'));
+    }).join('')}</tbody></table></div>` : empty('先在账号管理里记录一条已发布作品。',btn('打开账号管理','open-matrix','small'));
   return head('数据复盘','按平台记录作品表现，留下值得复用的做法。') + summary +
     section('作品表现',table,selectField('筛选平台','reviewPlatform',['全部平台',...PLATFORMS],filter,'id="review-platform"'));
 }
@@ -467,7 +618,7 @@ function editor() {
   const pane = {draft: draftPane, production: productionPane, variants: variantsPane};
   return head(p.title, '小红书 · ' + p.format + '　/　' + p.status,
     btn('返回内容生产','open-production','ghost') + btn('编辑排期','edit-schedule','', `data-id="${esc(p.id)}" data-source="project"`) + btn('导出制作包','export','primary')) +
-    tabs([['draft',p.format === '视频笔记' ? '口播稿' : '文案与大纲'],['production',p.format === '视频笔记' ? '分镜与成片' : '图文分页'],['variants','平台版本']],view.tab,'data-editor-tab') +
+    tabs([['draft',p.format === '视频笔记' ? '口播稿' : '文案与大纲'],['production',p.format === '视频笔记' ? '口播与画面' : '图文分页'],['variants','平台版本']],view.tab,'data-editor-tab') +
     pane[view.tab](p);
 }
 
@@ -516,7 +667,8 @@ function productionPane(p) {
   const filesList = files.map(file => row(file.name, [fileSize(file.size),p.finalVideoId===file.id ? '成片' : ''].filter(Boolean).join(' · '),'file-download',
     `data-id="${esc(file.id)}"`, isVideoFile(file) ? `<div class="actions">${btn('预览','preview-file','small',`data-id="${file.id}"`)}${p.finalVideoId === file.id ? '' : btn('设为成片','set-final','small',`data-id="${file.id}"`)}</div>` : '')).join('');
   return `<div class="editor-grid"><div class="stack">
-    ${section(video ? '视频分镜' : '图文分页',(!video ? projectLayoutPicker(p) : '') + (rows || empty(video ? '添加镜头，填写画面、口播和选用的素材。' : '添加封面或内页，调整顺序后逐页导出。')),btn('＋ 添加'+label,'add-piece','small'))}
+    ${video ? section('口播与画面',scriptTable(p),`<div class="actions">${btn('复制给 AI 优化','copy-script-prompt','small')}${btn('粘贴优化结果','paste-script','small')}${btn('＋ 添加一段','add-piece','small')}</div>`) :
+      section('图文分页',projectLayoutPicker(p) + (rows || empty('添加封面或内页，调整顺序后逐页导出。')),btn('＋ 添加'+label,'add-piece','small'))}
     ${p.story || video ? section(video ? '分镜总纲' : '排版笔记',`<form>
       ${editField(video ? '时间、画面与字幕' : '版式与素材要求','story',p.story,'textarea',auto('story'))}
       <p class="subtle" data-save-status>自动保存到本机</p></form>`,video && p.story && !collection.length ? btn('拆成分镜','split-shots','small') : '') : ''}
@@ -540,11 +692,11 @@ function pieceForm(p,item = {}) {
   const video = p.format === '视频笔记';
   const files = data.files.filter(file => p.fileIds.includes(file.id) && isVideoFile(file));
   const images = data.files.filter(file => p.fileIds.includes(file.id) && file.type?.startsWith('image/'));
-  openDialog((item.id ? '编辑' : '添加')+(video ? '镜头' : '页面'),`<form data-form="piece" data-id="${esc(item.id)}">
-    ${editField(video ? '镜头名称' : '页面标题','title',item.title,'text','required maxlength="60"')}
-    ${video ? `${editField('成片时间段','timing',item.timing,'text','placeholder="例如 0–7 秒"')}
-    ${editField('画面和剪辑','visual',item.visual,'textarea')}
-    ${editField('口播或字幕','narration',item.narration,'textarea')}
+  openDialog((item.id ? '编辑' : '添加')+(video ? '一段' : '页面'),`<form data-form="piece" data-id="${esc(item.id)}">
+    ${video ? `<input type="hidden" name="title" value="${esc(item.title || '第 '+((p.shots || []).length+1)+' 段')}">` : editField('页面标题','title',item.title,'text','required maxlength="60"')}
+    ${video ? `    ${editField('口播','narration',item.narration,'textarea')}
+    ${editField('对应画面','visual',item.visual,'textarea')}
+    ${editField('时长或时间段','timing',item.timing,'text','placeholder="例如 7 秒"')}
     <label class="field">使用的视频素材<select name="fileId"><option value="">待选择</option>${files.map(file => `<option value="${file.id}" ${item.fileId === file.id ? 'selected' : ''}>${esc(file.name)}</option>`).join('')}</select></label>
     <div class="columns">${editField('原片起点（秒）','inTime',item.inTime,'number','min="0" step="0.1"')}${editField('原片终点（秒）','outTime',item.outTime,'number','min="0" step="0.1"')}</div>`
     : `${editField('页面正文','body',item.body,'textarea','maxlength="260"')}
@@ -700,11 +852,13 @@ function newProjectForm(preset = {}) {
   openDialog(template ? '引用模板 · '+template.name : preset.format === FORMATS[0] ? '新建口播项目' : '新建创作项目',
     `<form data-form="new-project" data-template="${template ? esc(preset.template) : ''}" data-reference="${reference ? esc(preset.reference) : ''}">
     ${reference ? `<p class="subtle">参考笔记 · ${esc(reference.title)}</p>` : ''}
-    ${editField('项目名称','title','','text','required maxlength="150"')}
-    ${editField('要讲什么','premise','','textarea')}
+    ${editField('你想讲什么？','rawIdea','','textarea','autofocus maxlength="8000" class="idea-input" placeholder="直接说，或粘贴一段想法。说完就进稿子，标题可以先不填。"')}
+    <div class="actions">${btn('开始口述','dictate-topic','small')}</div>
+    <p class="subtle topic-status" data-topic-status aria-live="polite"></p>
+    ${editField('标题（可留空，自动取第一句）','title','','text','maxlength="150"')}
     ${template ? `<input type="hidden" name="format" value="图文笔记">` : selectField('笔记类型','format',FORMATS,preset.format)}
-    ${planningFields(preset)}
-    ${actions('创建项目')}</form>`);
+    <details class="topic-details" ${preset.expectedDate || preset.projectKind ? 'open' : ''}><summary>排期与商单</summary>${planningFields(preset)}</details>
+    ${actions('开始写')}</form>`);
 }
 
 function createProject(fields, topic) {
@@ -714,8 +868,13 @@ function createProject(fields, topic) {
     caption: '', postTitle: '', fileIds: [], assetIds: [...(topic?.links || [])],
     checks: [], variants: [], time: Date.now()
   };
+  if (!topic && fields.rawIdea) {
+    item.script = fields.rawIdea;
+    item.outline = fields.outline || '';
+  }
   if (topic?.rawIdea) {
     item.script = topic.rawIdea;
+    if (item.format === FORMATS[0]) item.shots = segmentsToShots(scriptSegments(topic.rawIdea).map(narration => ({narration})));
     item.outline = topic.angle || '';
     item.premise = (topic.angle || '').split('\n')[0].replace(/^•\s*/, '');
   }
@@ -730,7 +889,7 @@ function createProject(fields, topic) {
   data.projects.push(item);
   save();
   if (dialog.open) dialog.close();
-  go('editor',{id:item.id,tab:template ? 'production' : 'draft'});
+  go('editor',{id:item.id,tab:template || (topic && item.format === FORMATS[0]) ? 'production' : 'draft'});
 }
 
 function variantForm(item, selectedProject = project()) {
@@ -1120,6 +1279,12 @@ document.addEventListener('click', async event => {
       case 'open-production': go('production',{filter:p?.format === FORMATS[1] ? 'graphic' : 'video'}); break;
       case 'open-assets': go('assets'); break;
       case 'open-style': go('style'); break;
+      case 'new-account': accountForm({platform:d.platform}); break;
+      case 'edit-account': { const account = data.accounts.find(entry => entry.id === d.id); if (account) accountForm(account); break; }
+      case 'delete-account':
+        if (confirm('删除这个账号？已记录的发布不受影响。')) { data.accounts = data.accounts.filter(entry => entry.id !== d.id); dialog.close(); save(); render(); }
+        break;
+      case 'review-platform': go('review',{reviewPlatform:d.platform}); break;
       case 'open-matrix': go('matrix',p ? {id:p.id} : {}); break;
       case 'matrix-edit': {
         const chosen = data.projects.find(item => item.id === d.projectId);
@@ -1139,7 +1304,8 @@ document.addEventListener('click', async event => {
       case 'close': dialog.close(); break;
       case 'search': openSearch(); break;
       case 'quick':
-        openDialog('新建',`<div class="stack">${btn('收集大众情绪','new-record','', 'data-kind="trend"')}${btn('添加对标作品','new-record','', 'data-kind="benchmark"')}${btn('添加个人素材','new-record','', 'data-kind="personal"')}${btn('录入客户 brief','new-record','', 'data-kind="brief"')}${btn('新建选题','new-topic')}${btn('开始创作项目','new-project','primary')}</div>`);
+        openDialog('新建',`<div class="stack">${btn('发一条视频','new-project','primary','data-format="视频笔记"')}${btn('发一篇图文','new-project','','data-format="图文笔记"')}${btn('记一个灵感','new-topic')}
+          <details class="topic-details"><summary>存素材</summary><div class="stack">${btn('添加个人素材','new-record','', 'data-kind="personal"')}${btn('录入客户 brief','new-record','', 'data-kind="brief"')}${btn('添加对标作品','new-record','', 'data-kind="benchmark"')}${btn('收集大众情绪','new-record','', 'data-kind="trend"')}</div></details></div>`);
         break;
       case 'save-weekly': {
         const entry = weeklyFeed?.[d.group]?.[Number(d.index)];
@@ -1220,6 +1386,20 @@ document.addEventListener('click', async event => {
         }
         break;
       }
+      case 'split-script':
+        if (!pieces(p).length && p.script?.trim()) { p.shots = segmentsToShots(scriptSegments(p.script).map(narration => ({narration}))); save(); render(); }
+        break;
+      case 'copy-script-prompt': {
+        const prompt = scriptPrompt(p);
+        if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(prompt); alertUser('已复制，粘贴给 AI 即可'); }
+        else openDialog('复制给 AI',`<label class="field">全选后复制<textarea class="tall" readonly>${esc(prompt)}</textarea></label>`);
+        break;
+      }
+      case 'paste-script':
+        openDialog('粘贴优化结果',`<form data-form="script-table">
+          ${editField('把 AI 返回的表格粘贴到这里','table','','textarea','required class="tall" placeholder="| 口播 | 画面 | 时长 |"')}
+          <p class="subtle">会替换现有的口播与画面表，并同步更新口播稿。</p>${actions('生成表格')}</form>`);
+        break;
       case 'split-shots':
         if (!pieces(p).length) {
           p.shots = p.story.split('\n').filter(line => line.trim()).map((line,index) => {
@@ -1298,7 +1478,7 @@ document.addEventListener('submit', async event => {
   let replacedFile = '';
   try {
     for (const field of ['title','text']) {
-      if (typeof fields[field] !== 'string' || form.dataset.form === 'topic') continue;
+      if (typeof fields[field] !== 'string' || ['topic','new-project'].includes(form.dataset.form)) continue;
       fields[field] = fields[field].trim();
       if (!fields[field]) throw new Error('请填写名称或事项。');
     }
@@ -1311,7 +1491,7 @@ document.addEventListener('submit', async event => {
           data.records.push({id:id(),kind:'benchmark',candidateId:item.id,account:item.name,title:item.name,
             url:item.example || item.profile || profileUrl(item.id),notes:item.reason,sourceName:'对标账号',time:Date.now()});
         }
-        if (save()) alertUser(`已加入 ${added.length} 个对标账号`);
+        if (save()) alertUser(`已加入长期关注：${added.length} 个账号`);
         render();
         return;
       }
@@ -1342,6 +1522,23 @@ document.addEventListener('submit', async event => {
         if (current) Object.assign(current,record); else data.topics.push({...record,id:id(),projectId:''});
         break;
       }
+      case 'topic-quick': {
+        if (topicRecognition) throw new Error('请先结束口述，再保存。');
+        const rawIdea = (fields.rawIdea || '').trim();
+        if (!rawIdea) throw new Error('先说几句或输入一段想法。');
+        const draft = topicDraft(rawIdea);
+        const format = FORMATS.includes(submit.value) ? submit.value : FORMATS[0];
+        data.topics.push({id:id(),projectId:'',rawIdea,title:draft.title,angle:draft.points,audience:draft.audience,format,links:[],time:Date.now()});
+        alertUser('已存为'+(format === FORMATS[0] ? '视频' : '图文')+'选题');
+        break;
+      }
+      case 'script-table': {
+        const rows = parseScriptTable(fields.table);
+        if (!rows.length) throw new Error('没有读到表格，请粘贴带「口播」「画面」两列的表格。');
+        p.shots = segmentsToShots(rows);
+        p.script = rows.map(item => item.narration).filter(Boolean).join('\n\n');
+        break;
+      }
       case 'schedule': {
         const items = form.dataset.source === 'topic' ? data.topics : data.projects;
         const target = items.find(item => item.id === form.dataset.id);
@@ -1349,7 +1546,16 @@ document.addEventListener('submit', async event => {
         applySchedule(target,fields);
         break;
       }
-      case 'new-project': createProject({...fields,template:form.dataset.template,reference:form.dataset.reference}); return;
+      case 'new-project': {
+        if (topicRecognition) throw new Error('请先结束口述，再开始写。');
+        const rawIdea = (fields.rawIdea || '').trim();
+        const draft = rawIdea ? topicDraft(rawIdea) : null;
+        const title = (fields.title || '').trim() || draft?.title || '';
+        if (!title) throw new Error('先说几句，或填一个标题。');
+        createProject({...fields,title,rawIdea,outline:draft?.points || '',premise:(draft?.points || '').split('\n')[0].replace(/^•\s*/,''),
+          template:form.dataset.template,reference:form.dataset.reference});
+        return;
+      }
       case 'piece': {
         if (fields.outTime && Number(fields.outTime) <= Number(fields.inTime || 0)) throw new Error('原片终点必须晚于起点。');
         const collection = pieces(p);
@@ -1371,6 +1577,16 @@ document.addEventListener('submit', async event => {
         const existing = target.variants.find(item => item.id === form.dataset.id);
         if (target.variants.some(item => item !== existing && item.platform === fields.platform)) throw new Error('此平台已有草稿，请打开已有版本。');
         if (existing) Object.assign(existing,fields); else target.variants.push({...fields,id:id()});
+        break;
+      }
+      case 'account': {
+        if (fields.url && !safeLink(fields.url)) throw new Error('请输入 http 或 https 链接。');
+        if (!PLATFORMS.includes(fields.platform)) throw new Error('请选择平台。');
+        const current = data.accounts.find(entry => entry.id === form.dataset.id);
+        const account = {...current,platform:fields.platform,name:fields.name.trim(),handle:fields.handle.trim(),url:fields.url.trim(),
+          followers:fields.followers,note:fields.note.trim(),id:current?.id || id(),time:Date.now()};
+        if (!account.name) throw new Error('请填写账号名称。');
+        if (current) Object.assign(current,account); else data.accounts.push(account);
         break;
       }
       case 'matrix': {
