@@ -215,9 +215,13 @@ dialog::backdrop { background: #24113766; }
   .site-header .nav-item { padding: 6px 8px; }
 }
 
-.radar-notes, .production-list { margin-top: 18px; }
-.radar-notes .section-head { flex-wrap: wrap; }
-.radar-notes .section-head .tabs { margin: 0; }
+.production-list { margin-top: 18px; }
+.idea-input { min-height: 150px; }
+.topic-status:empty { display: none; }
+.topic-details { padding: 9px 0; border-block-end: 1px solid var(--line); }
+.topic-details summary { color: var(--soft); cursor: pointer; }
+.topic-details[open] summary { margin-bottom: 10px; }
+.topic-details .field { margin: 8px 0; }
 .template-grid, .matrix-layout { display: grid; gap: 16px; align-items: start; }
 .template-grid { grid-template-columns: repeat(4,minmax(0,1fr)); align-items: stretch; }
 .note-library > h2 { margin-bottom: 12px; }

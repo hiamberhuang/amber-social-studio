@@ -215,10 +215,6 @@ function tabs(items, current, attribute) {
   return `<div class="tabs">${items.map(([key,label]) => `<button class="tab ${key === current ? 'active' : ''}" aria-pressed="${key === current}" ${attribute}="${key}">${label}</button>`).join('')}</div>`;
 }
 
-function growth(item) {
-  return Number(item.previous) > 0 && item.current !== '' ? (Number(item.current) - Number(item.previous)) / Number(item.previous) : null;
-}
-
 const WEEKLY_GROUPS = [['topics','AI 热点话题'],['images','AI 热点图文'],['videos','AI 热点视频']];
 
 function weeklyBoard() {
@@ -262,21 +258,7 @@ function inspiration() {
       section('对标账号与代表作',items.map(item => row(item.title,[item.account,item.format,item.sourceName,item.notes].filter(Boolean).join(' · '),'edit-record',`data-id="${esc(item.id)}"`)).join('') ||
         empty('收藏一条代表作，写下值得参考的开场、节奏或图文结构。'));
   }
-  const rows = data.records.filter(item => item.kind === 'trend');
-  const sort = view.sort || 'recent';
-  const ranked = sort === 'growth'
-    ? [...rows].sort((a,b) => (growth(b) ?? -Infinity) - (growth(a) ?? -Infinity))
-    : sort === 'volume'
-      ? [...rows].sort((a,b) => (b.current === '' ? -1 : Number(b.current)) - (a.current === '' ? -1 : Number(a.current)))
-      : newest(rows);
-  return head('灵感来源','查看小红书 AI 周榜，收藏值得继续研究的话题和作品。',btn('＋ 添加观察','new-record','ghost','data-kind="trend"')) +
-    choices + weeklyBoard() +
-    `<div class="radar-notes">${section('我的热点观察', ranked.map(item => {
-      const rate = growth(item);
-      const detail = [item.sourceName,item.window,item.current ? '本期 '+item.current : '',item.previous ? '上期 '+item.previous : '',item.notes].filter(Boolean).join(' · ');
-      return row(item.title,detail,'edit-record',`data-id="${esc(item.id)}"`,rate === null ? '' : `<span class="metric">${rate > 0 ? '+' : ''}${(rate*100).toFixed(1)}%</span>`);
-    }).join('') || empty('记录你发现的话题和读者反复在问的问题。'),
-    tabs([['recent','最近记录'],['volume','讨论量'],['growth','爬升幅度']],sort,'data-sort'))}</div>`;
+  return head('灵感来源','查看小红书 AI 周榜，收藏值得继续研究的话题和作品。') + choices + weeklyBoard();
 }
 
 function assets() {
@@ -592,15 +574,67 @@ function recordForm(kind, item = {}) {
 }
 
 function topicForm(item = {}) {
+  const hasDetails = Boolean(item.title || item.angle);
   openDialog(item.id ? '编辑选题' : '新建选题',`<form data-form="topic" data-id="${esc(item.id)}">
-    ${editField('选题名称','title',item.title,'text','required maxlength="150"')}
-    ${editField('给谁看','audience',item.audience)}
-    ${editField('切入角度与个人判断','angle',item.angle,'textarea')}
-    ${selectField('制作形式','format',FORMATS,item.format)}
-    ${item.projectId ? '<p class="subtle">此选题已进入制作，请在项目里管理排期。</p>' : planningFields(item)}
-    <label class="field">关联灵感与素材</label>${sourcePicker(item.links || [],false)}
+    ${editField('你想讲什么？','rawIdea',item.rawIdea,'textarea','autofocus maxlength="8000" class="idea-input" placeholder="比如：我最近跟一个播客主理人聊了聊，发现他每周最费时间的是找选题。我想讲我是怎么帮他把周报跑起来的……"')}
+    <div class="actions">${btn('开始口述','dictate-topic','small')}${btn('整理成词条','organize-topic','small')}</div>
+    <p class="subtle topic-status" data-topic-status aria-live="polite"></p>
+    <details class="topic-details" data-topic-summary ${hasDetails ? 'open' : 'hidden'}><summary>标题和词条</summary>
+      ${editField('选题标题','title',item.title,'text','maxlength="150"')}
+      ${editField('词条','angle',item.angle,'textarea')}
+    </details>
+    <details class="topic-details"><summary>详细设置</summary>
+      ${editField('给谁看','audience',item.audience)}
+      ${selectField('制作形式','format',FORMATS,item.format)}
+      ${item.projectId ? '<p class="subtle">此选题已进入制作，请在项目里管理排期。</p>' : planningFields(item)}
+      <label class="field">关联灵感与素材</label>${sourcePicker(item.links || [],false)}
+    </details>
     ${actions('保存选题',item.id && !item.projectId ? btn('删除选题','delete-topic','danger small',`data-id="${esc(item.id)}"`) : '')}
   </form>`);
+}
+
+function topicDraft(raw) {
+  const filler = /^(?:(?:那个|然后呢?|就是说|嗯+|呃+|啊+|就是|其实吧|我想说一下)[，,、\s]*)+/;
+  const parts = [...new Set((raw.match(/[^。！？!?；;\r\n]+[！？!?]?/g) || [])
+    .map(part => part.trim().replace(/^[-•\s]+/,'').replace(filler,'').trim())
+    .filter(part => part.length > 1))];
+  const audience = raw.match(/(?:想讲给|主要给|给谁看[：:]?)\s*([^。！？；，,\n]{2,28}?)(?:看|听|[。！？；，,\n]|$)/)?.[1]?.trim() || '';
+  const title = parts[0]?.replace(/^(?:我想(?:讲|聊)(?:个|一件|一下)?|选题[：:])\s*/,'').split(/[，,]/)[0].trim() || raw.trim();
+  const highlights = parts.map((part,index) => ({part,index,weight:(index === 0 ? 3 : 0)+
+    (/(?:发现|关键|结论|因为|所以|但|结果|想讲|我觉得|最难|问题|可以|先|最后)/.test(part) ? 2 : 0)+Math.min(part.length,42)/42}));
+  const points = highlights.sort((a,b) => b.weight-a.weight || a.index-b.index).slice(0,6).sort((a,b) => a.index-b.index);
+  return {title:title.slice(0,52), points:points.map(({part}) => '• '+part).join('\n'), audience};
+}
+
+let topicRecognition = null;
+function dictateTopic(button) {
+  if (topicRecognition) { topicRecognition.stop(); return; }
+  const form = button.form;
+  const text = form.elements.rawIdea;
+  const status = form.querySelector('[data-topic-status]');
+  const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Speech) {
+    text.focus();
+    status.textContent = '当前浏览器不能直接口述，可在文本框用系统听写，或粘贴转写稿。';
+    return;
+  }
+  const recognition = new Speech();
+  recognition.lang = 'zh-CN';
+  recognition.continuous = true;
+  recognition.onstart = () => { button.textContent = '结束口述'; status.textContent = '正在听写…'; };
+  recognition.onresult = event => {
+    if (topicRecognition !== recognition || !form.isConnected) return;
+    const addition = Array.from(event.results).slice(event.resultIndex).filter(result => result.isFinal).map(result => result[0].transcript.trim()).join('。');
+    if (addition) text.value = [text.value,addition].filter(Boolean).join('\n').slice(0,text.maxLength);
+  };
+  recognition.onerror = () => { status.textContent = '语音听写未完成，可在文本框用系统听写或粘贴文字。'; };
+  recognition.onend = () => {
+    if (topicRecognition === recognition) topicRecognition = null;
+    button.textContent = '开始口述';
+    if (status.textContent === '正在听写…') status.textContent = text.value.trim() ? '口述已结束。' : '没有识别到内容，可以再试一次。';
+  };
+  try { recognition.start(); topicRecognition = recognition; }
+  catch { status.textContent = '无法开启听写，可直接输入或粘贴文字。'; }
 }
 
 function sourcePicker(selected, onlyMaterial) {
@@ -645,6 +679,11 @@ function createProject(fields, topic) {
     caption: '', postTitle: '', fileIds: [], assetIds: [...(topic?.links || [])],
     checks: [], variants: [], time: Date.now()
   };
+  if (topic?.rawIdea) {
+    item.script = topic.rawIdea;
+    item.outline = topic.angle || '';
+    item.premise = (topic.angle || '').split('\n')[0].replace(/^•\s*/, '');
+  }
   const template = GRAPHIC_TEMPLATES[fields.template];
   if (template && item.format === FORMATS[1]) {
     item.graphicTemplate = fields.template;
@@ -686,6 +725,7 @@ function search(query) {
 }
 
 dialog.addEventListener('close',() => {
+  if (topicRecognition) { topicRecognition.abort(); topicRecognition = null; }
   if (!dialog.open && mediaPreviewUrl) { URL.revokeObjectURL(mediaPreviewUrl); mediaPreviewUrl = ''; }
 });
 
@@ -1040,7 +1080,6 @@ document.addEventListener('click', async event => {
   const d = button.dataset;
   if (d.nav) { if (dialog.open) dialog.close(); go(d.nav); return; }
   if (d.filter) { view.filter = d.filter; render(); return; }
-  if (d.sort) { view.sort = d.sort; render(); return; }
   if (d.editorTab) { view.tab = d.editorTab; render(); return; }
   if (!d.action) return;
   const item = data.records.find(record => record.id === d.id);
@@ -1093,6 +1132,20 @@ document.addEventListener('click', async event => {
         break;
       case 'new-topic': topicForm(); break;
       case 'edit-topic': if (topic) topicForm(topic); break;
+      case 'dictate-topic': dictateTopic(button); break;
+      case 'organize-topic': {
+        const form = button.form;
+        const raw = form.elements.rawIdea.value.trim();
+        if (!raw) { form.elements.rawIdea.focus(); throw new Error('先说几句或输入一段想法。'); }
+        const {title,points,audience} = topicDraft(raw);
+        form.elements.title.value ||= title;
+        form.elements.angle.value = points;
+        form.elements.audience.value ||= audience;
+        const summary = form.querySelector('[data-topic-summary]');
+        summary.hidden = false;
+        summary.open = true;
+        break;
+      }
       case 'delete-topic':
         if (topic && !topic.projectId && confirm('删除这条选题？')) {
           data.topics = data.topics.filter(record => record.id !== topic.id);
@@ -1215,7 +1268,7 @@ document.addEventListener('submit', async event => {
   let replacedFile = '';
   try {
     for (const field of ['title','text']) {
-      if (typeof fields[field] !== 'string') continue;
+      if (typeof fields[field] !== 'string' || form.dataset.form === 'topic') continue;
       fields[field] = fields[field].trim();
       if (!fields[field]) throw new Error('请填写名称或事项。');
     }
@@ -1235,8 +1288,14 @@ document.addEventListener('submit', async event => {
         break;
       }
       case 'topic': {
+        if (topicRecognition) throw new Error('请先结束口述，再保存选题。');
         const current = data.topics.find(item => item.id === form.dataset.id);
-        const record = {...fields,links:values.getAll('links'),time:Date.now()};
+        const rawIdea = fields.rawIdea.trim();
+        const draft = topicDraft(rawIdea);
+        const title = fields.title.trim() || draft.title;
+        if (!title) throw new Error('先口述或输入一段选题想法。');
+        const record = {...fields,title,rawIdea,angle:fields.angle.trim() || draft.points,
+          audience:fields.audience.trim() || draft.audience,links:values.getAll('links'),time:Date.now()};
         if (!current?.projectId) applySchedule(record,fields);
         if (current) Object.assign(current,record); else data.topics.push({...record,id:id(),projectId:''});
         break;
