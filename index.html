@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf9f7">
+  <title>Amber Studio · 社媒创作工作台</title>
+  <link rel="stylesheet" href="studio.css">
+  <script defer src="studio.js"></script>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar" aria-label="工作台导航">
+      <button class="brand" data-nav="home"><span class="monogram">A</span><span><strong>Amber Studio</strong><small>个人创作工作台</small></span></button>
+      <nav id="navigation"></nav>
+      <div class="sidebar-footer"><span class="avatar">AH</span><span><strong>Amber</strong><small>本机工作区</small></span></div>
+    </aside>
+    <main id="main">
+      <header class="topbar">
+        <div class="crumb" id="crumb"></div>
+        <div class="top-actions">
+          <button class="button ghost" data-action="search"><span aria-hidden="true">⌕</span><span>搜索</span><kbd>⌘ K</kbd></button>
+          <button class="button primary" data-action="quick">＋ 新建</button>
+        </div>
+      </header>
+      <div class="content" id="content"></div>
+    </main>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
