@@ -16,6 +16,17 @@ const STATUSES = ['待制作', '制作中', '待审核', '已定稿', '已发布
 const PROJECT_TYPES = ['个人选题', '商单'];
 const INSPIRATION_SOURCES = ['来自我的关注', '对标账号', '读者留言', '其他'];
 const PLATFORMS = ['小红书', '抖音', 'B站', '公众号', 'LinkedIn', 'X', 'TikTok', 'Instagram'];
+const PLATFORM_META = {
+  '小红书': {title:20,body:1000,images:9,topics:5,publish:'https://creator.xiaohongshu.com/publish/publish'},
+  '抖音': {title:30,body:1000,images:12,topics:5,publish:'https://creator.douyin.com/creator-micro/content/upload'},
+  'B站': {title:79,body:249,images:0,topics:null,publish:'https://member.bilibili.com/platform/upload/video/frame'},
+  '公众号': {title:64,body:20000,images:20,topics:0,publish:'https://mp.weixin.qq.com/'},
+  'LinkedIn': {title:200,body:3000,images:9,topics:0,publish:'https://www.linkedin.com/feed/'},
+  'X': {title:null,body:280,images:4,topics:null,publish:'https://x.com/compose/post'},
+  'TikTok': {title:null,body:2200,images:35,topics:null,publish:'https://www.tiktok.com/creator-center/upload'},
+  'Instagram': {title:null,body:2200,images:10,topics:30,publish:'https://www.instagram.com/'}
+};
+const ACCOUNT_STATUS = ['正常','需重新登录'];
 const LANGUAGE = ['中文', '英文', '双语'];
 const GRAPHIC_TEMPLATES = {
   thread: {name:'推文体',pages:['开场','一个发现','下一个发现']},
@@ -52,8 +63,18 @@ try {
   storageError = '当前浏览器未能读取本机数据，可尝试用网页预览打开。';
 }
 
-data.publications ||= [];
-data.accounts ||= [];
+function applyDefaults() {
+  data.publications ||= [];
+  data.accounts ||= [];
+}
+applyDefaults();
+window.addEventListener('storage', event => {
+  if (event.key !== STORAGE_KEY || !event.newValue) return;
+  try { data = JSON.parse(event.newValue); } catch { return; }
+  applyDefaults();
+  const typing = document.activeElement?.matches?.('input, textarea, select');
+  if (!dialog.open && !typing) render();
+});
 const content = document.querySelector('#content');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
@@ -396,7 +417,7 @@ function polishCard(p,key) {
     result.status === 'error' ? `<p class="note" role="alert">${esc(result.note || '这一版没有跑成功。')}</p>` :
     result.status ? `<p class="subtle polish-wait">${esc(result.note || '已发给'+source.split(' · ')[0]+'，正在等它返回…')}</p>` :
     `<p class="subtle">点「脚本润色」后，${esc(source.split(' · ')[1])}给的脚本会出现在这里。</p>`;
-  return `<section class="card card-pad polish-card"><div class="polish-head"><div><h3>${name}${chosen ? ' <span class="badge">已选用</span>' : ''}</h3><p class="subtle">${esc(source)}</p></div>
+  return `<section class="card card-pad polish-card"><div class="polish-head"><div><h3>${name}${chosen ? ' '+badge('已选用') : ''}</h3><p class="subtle">${esc(source)}</p></div>
     ${result.status === 'done' ? `<div class="actions">${btn('复制','copy-polish','small',`data-id="${key}"`)}${btn(chosen ? '重新生成分镜' : '用这版做分镜','use-polish','primary small',`data-id="${key}"`)}</div>` : ''}</div>${body}</section>`;
 }
 function polishPane(p) {
@@ -506,65 +527,89 @@ function savedPublication(projectId,platform) {
   return data.publications.find(item => item.projectId === projectId && item.platform === platform);
 }
 
+function limitIssues(draft,platform) {
+  const meta = PLATFORM_META[platform];
+  const title = (draft.title || '').trim(), body = draft.caption || '';
+  const tags = (body.match(/#[^\s#]+/g) || []).length;
+  const issues = [];
+  if (meta.title && title.length > meta.title) issues.push(`标题 ${title.length}/${meta.title} 字`);
+  if (body.length > meta.body) issues.push(`正文 ${body.length}/${meta.body} 字`);
+  if (meta.topics === 0 && tags) issues.push('这个平台不支持话题标签');
+  else if (meta.topics && tags > meta.topics) issues.push(`话题 ${tags}/${meta.topics} 个`);
+  return issues;
+}
+function limitSummary(platform) {
+  const meta = PLATFORM_META[platform];
+  return [meta.title ? '标题 '+meta.title+' 字' : '无标题','正文 '+meta.body+' 字',meta.images ? '图 '+meta.images+' 张' : '仅视频',
+    meta.topics === 0 ? '不支持话题' : meta.topics ? '话题 '+meta.topics+' 个' : ''].filter(Boolean).join(' · ');
+}
+function publishState(p,platform) {
+  if (savedPublication(p.id,platform)) return '已发布';
+  if (p.handoff?.[platform]) return '等待本人发布';
+  return p.variants.some(item => item.platform === platform) ? '草稿就绪' : '待准备';
+}
+
 function accountCards() {
-  return `<div class="account-grid">${PLATFORMS.map(platform => {
-    const owned = data.accounts.filter(item => item.platform === platform);
+  const stats = platform => {
     const posts = data.publications.filter(item => item.platform === platform);
-    const waiting = data.projects.filter(item => item.status !== '已发布' && !savedPublication(item.id,platform) &&
+    const waiting = data.projects.filter(item => !savedPublication(item.id,platform) &&
       (item.variants.some(v => v.platform === platform) || (item.matrixTargets || []).includes(platform))).length;
-    const last = posts.map(item => item.publishedDate).sort().pop();
-    const lines = owned.map(item => {
-      const link = safeLink(item.url);
-      const fans = item.followers === '' || item.followers == null ? '' : Number(item.followers).toLocaleString('zh-CN')+' 粉丝';
-      return `<div class="account-line"><span class="avatar">${esc(item.name.slice(0,1))}</span><div class="row-main">
-        <button type="button" class="row-link" data-action="edit-account" data-id="${esc(item.id)}">${esc(item.name)}</button>
-        <small>${esc([item.handle,fans,item.note].filter(Boolean).join(' · '))}</small></div>
-        ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">主页 ↗</a>` : ''}</div>`;
-    }).join('') || '<p class="subtle">还没有添加账号。</p>';
-    return `<section class="card account-card ${owned.length ? '' : 'idle'}"><div class="section-head"><h3>${platform}</h3>${btn('＋ 账号','new-account','small',`data-platform="${platform}"`)}</div>
-      ${lines}<div class="account-stats"><span><strong>${waiting}</strong>待发</span><span><strong>${posts.length}</strong>已发</span><span><strong>${last ? esc(dateLabel(last)) : '—'}</strong>最近发布</span></div>
-      ${posts.length ? `<div class="actions">${btn('看数据','review-platform','small',`data-platform="${platform}"`)}</div>` : ''}</section>`;
-  }).join('')}</div>`;
+    return {posts:posts.length,waiting,last:posts.map(item => item.publishedDate).sort().pop()};
+  };
+  const rows = PLATFORMS.flatMap(platform => data.accounts.filter(item => item.platform === platform).map(item => {
+    const {posts,waiting,last} = stats(platform);
+    const link = safeLink(item.url);
+    const expired = item.status === ACCOUNT_STATUS[1];
+    const fans = item.followers === '' || item.followers == null ? '' : Number(item.followers).toLocaleString('zh-CN')+' 粉丝'+(item.followersAt ? '（'+dateLabel(item.followersAt)+'更新）' : '');
+    return `<div class="row account-row ${expired ? 'expired' : ''}"><span class="avatar">${esc(item.name.slice(0,1))}</span><div class="row-main">
+      <button type="button" class="row-link" data-action="edit-account" data-id="${esc(item.id)}">${esc(item.name)}</button>
+      <small>${esc([platform,item.handle,fans,item.note].filter(Boolean).join(' · '))}</small></div>
+      ${badge(expired ? '需重新登录' : '正常',!expired)}
+      <div class="account-stats"><span><strong>${waiting}</strong>待发</span><span><strong>${posts}</strong>已发</span><span><strong>${last ? esc(dateLabel(last)) : '—'}</strong>最近发布</span></div>
+      <div class="actions">${link ? `<a class="button small" href="${esc(link)}" target="_blank" rel="noopener noreferrer">主页 ↗</a>` : ''}${posts ? btn('看数据','review-platform','small',`data-platform="${platform}"`) : ''}</div></div>`;
+  })).join('');
+  const missing = PLATFORMS.filter(platform => !data.accounts.some(item => item.platform === platform));
+  return section('我的账号',(rows || empty('还没有添加账号。')) + (missing.length ? `<div class="account-add"><span class="subtle">还没添加：</span>${missing.map(platform =>
+    btn('＋ '+platform,'new-account','small',`data-platform="${platform}"`)).join('')}</div>` : ''));
 }
 
 function accountForm(item = {}) {
   openDialog(item.id ? '编辑账号' : '添加账号',`<form data-form="account" data-id="${esc(item.id)}">
     <div class="columns">${selectField('平台','platform',PLATFORMS,item.platform)}${editField('账号名称','name',item.name,'text','required maxlength="60"')}</div>
     <div class="columns">${editField('账号 ID','handle',item.handle,'text','maxlength="60"')}${editField('粉丝数','followers',item.followers,'number','min="0" step="1"')}</div>
-    ${editField('主页链接','url',item.url,'url')}
+    <div class="columns">${selectField('登录状态','status',ACCOUNT_STATUS,item.status || ACCOUNT_STATUS[0])}${editField('主页链接','url',item.url,'url')}</div>
     ${editField('定位与备注','note',item.note,'text','maxlength="120"')}
     ${actions('保存账号',item.id ? btn('删除账号','delete-account','danger small',`data-id="${esc(item.id)}"`) : '')}</form>`);
 }
 
 function matrix() {
   const p = matrixProject();
-  const introduction = head('账号管理','管理各平台账号，把同一条内容准备成各平台的版本。',btn('＋ 添加账号','new-account','primary')) + accountCards() + '<h2 class="block-title">多平台发布</h2>';
+  const introduction = head('账号管理','一份内容，按各平台的限制改成各自的版本；发布由你在平台上完成，发完回填链接。',btn('＋ 添加账号','new-account','primary')) + accountCards() + '<h2 class="block-title">多平台发布</h2>';
   if (!p) return introduction + section('发布准备',empty('还没有内容项目，写完一条再来分发。',btn('发一条','new-project','primary')));
   const picked = new Set(p.matrixTargets || ['小红书']);
-  const label = (platform) => savedPublication(p.id,platform) ? '已记录发布' :
-    p.variants.some(item => item.platform === platform) ? '已有草稿' : '待准备';
-  return introduction + `<div class="matrix-layout">
-    ${section('选择平台',`<form data-form="matrix" data-project-id="${esc(p.id)}">
+  const shown = PLATFORMS.filter(platform => picked.has(platform) || savedPublication(p.id,platform) || p.variants.some(item => item.platform === platform));
+  return introduction + section('内容与平台',`<form data-form="matrix" data-project-id="${esc(p.id)}">
       <label class="field">内容项目<select id="matrix-project">${newest(data.projects).map(item =>
         `<option value="${esc(item.id)}" ${item.id === p.id ? 'selected' : ''}>${esc(item.title)}</option>`).join('')}</select></label>
       <fieldset class="platform-pick"><legend>发布平台</legend><div class="platform-grid">
         ${PLATFORMS.map(platform => `<label class="platform-choice"><input type="checkbox" name="platforms" value="${platform}" ${checked(picked.has(platform))}>
-          <span><strong>${platform}</strong><small>${label(platform)}</small></span></label>`).join('')}
+          <span><strong>${platform}</strong><small>${esc(limitSummary(platform))}</small></span></label>`).join('')}
       </div></fieldset>
-      <div class="actions"><button class="button primary" type="submit" value="drafts">生成批量草稿</button>
+      <div class="actions"><button class="button primary" type="submit" value="drafts">生成各平台版本</button>
         <button class="button" type="submit" value="export">导出所选平台发布包</button></div>
-      <p class="subtle">发布后可记录作品链接，数据复盘会读取这条发布记录。</p>
-    </form>`)}
-    ${section('平台草稿与发布记录',PLATFORMS.filter(platform => picked.has(platform) || savedPublication(p.id,platform) || p.variants.some(item => item.platform === platform)).map(platform => {
+    </form>`) +
+    section('各平台版本',shown.map(platform => {
       const receipt = savedPublication(p.id,platform);
       const draft = platformDraft(p,platform);
+      const state = publishState(p,platform);
+      const issues = receipt ? [] : limitIssues(draft,platform);
       const attrs = `data-project-id="${esc(p.id)}" data-platform="${platform}"`;
-      return `<div class="row matrix-row"><div class="row-main"><strong>${platform}</strong>
+      return `<div class="row matrix-row"><div class="row-main"><strong>${platform}</strong> ${badge(state,state === '待准备' || state === '已发布')}
         <small>${esc(draft.title)}${draft.expectedDate ? ' · 预计 '+esc(dateLabel(draft.expectedDate)) : ''}</small>
+        ${issues.length ? `<small class="limit-warn">超出限制：${esc(issues.join('；'))}</small>` : ''}
         ${receipt ? `<a class="subtle" href="${esc(receipt.url)}" target="_blank" rel="noopener noreferrer">作品链接 · ${esc(receipt.publishedDate)}</a>` : ''}
-      </div><div class="actions">${btn('编辑草稿','matrix-edit','small',attrs)}${btn(receipt ? '编辑发布记录' : '记录发布','log-publication','small',attrs)}</div></div>`;
-    }).join('') || empty('先选择准备发布的平台。'))}
-  </div>`;
+      </div><div class="actions">${btn('编辑','matrix-edit','small',attrs)}${receipt ? '' : btn('复制并去发布','handoff-publish','small',attrs)}${btn(receipt ? '改链接' : '回填链接','log-publication',receipt ? 'small' : state === '等待本人发布' ? 'primary small' : 'small',attrs)}</div></div>`;
+    }).join('') || empty('先选择准备发布的平台。'));
 }
 
 function publicationForm(p,platform) {
@@ -917,6 +962,11 @@ function createProject(fields, topic) {
   go('editor',{id:item.id,tab:template ? 'production' : 'draft'});
 }
 
+function variantHint(platform,draft) {
+  if (!PLATFORM_META[platform]) return '';
+  const issues = limitIssues(draft,platform);
+  return platform+'：'+limitSummary(platform)+(issues.length ? '　超出：'+issues.join('；') : '　都在限制内');
+}
 function variantForm(item, selectedProject = project()) {
   const p = selectedProject;
   const current = item || {platform:'抖音',language:'中文',format:p.format,title:p.postTitle || p.title,caption:p.caption,script:p.script,cover:p.cover};
@@ -926,6 +976,7 @@ function variantForm(item, selectedProject = project()) {
     ${editField('平台标题','title',current.title,'text','required')}
     ${editField('平台封面文案','cover',current.cover)}
     ${editField('平台正文','caption',current.caption,'textarea')}
+    <p class="subtle" data-limit-hint>${esc(variantHint(current.platform,current))}</p>
     ${editField('视频口播或图文改稿','script',current.script,'textarea')}
     ${actions('保存此版本')}</form>`);
 }
@@ -1316,6 +1367,16 @@ document.addEventListener('click', async event => {
         if (chosen && PLATFORMS.includes(d.platform)) variantForm(platformDraft(chosen,d.platform),chosen);
         break;
       }
+      case 'handoff-publish': {
+        const chosen = data.projects.find(item => item.id === d.projectId);
+        if (!chosen || !PLATFORMS.includes(d.platform)) break;
+        const draft = platformDraft(chosen,d.platform);
+        window.open(PLATFORM_META[d.platform].publish,'_blank','noopener');
+        await navigator.clipboard.writeText([PLATFORM_META[d.platform].title ? draft.title : '',draft.caption].filter(Boolean).join('\n\n')).catch(() => {});
+        (chosen.handoff ||= {})[d.platform] = Date.now();
+        save(); render(); alertUser('文案已复制，发完回来回填链接');
+        break;
+      }
       case 'log-publication': {
         const chosen = data.projects.find(item => item.id === d.projectId);
         if (chosen && PLATFORMS.includes(d.platform)) publicationForm(chosen,d.platform);
@@ -1619,7 +1680,8 @@ document.addEventListener('submit', async event => {
         if (!PLATFORMS.includes(fields.platform)) throw new Error('请选择平台。');
         const current = data.accounts.find(entry => entry.id === form.dataset.id);
         const account = {...current,platform:fields.platform,name:fields.name.trim(),handle:fields.handle.trim(),url:fields.url.trim(),
-          followers:fields.followers,note:fields.note.trim(),id:current?.id || id(),time:Date.now()};
+          followers:fields.followers,note:fields.note.trim(),id:current?.id || id(),time:Date.now(),status:ACCOUNT_STATUS.includes(fields.status) ? fields.status : ACCOUNT_STATUS[0],
+          followersAt:fields.followers !== '' && fields.followers !== String(current?.followers ?? '') ? todayKey() : current?.followersAt || ''};
         if (!account.name) throw new Error('请填写账号名称。');
         if (current) Object.assign(current,account); else data.accounts.push(account);
         break;
@@ -1706,8 +1768,15 @@ document.addEventListener('input', event => {
     save();
   }
 });
+function refreshVariantHint(el) {
+  const form = el.form;
+  const hint = form?.dataset.form === 'variant' && form.querySelector('[data-limit-hint]');
+  if (hint) hint.textContent = variantHint(form.elements.platform.value,{title:form.elements.title.value,caption:form.elements.caption.value});
+}
+document.addEventListener('input', event => refreshVariantHint(event.target));
 document.addEventListener('change', event => {
   const el = event.target;
+  refreshVariantHint(el);
   if (el.name === 'candidate' && el.form?.dataset.form === 'benchmark-picks') {
     el.form.querySelector('[type="submit"]').disabled = !el.form.querySelector('[name="candidate"]:checked');
     return;

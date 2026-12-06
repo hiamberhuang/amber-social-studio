@@ -339,3 +339,11 @@ dialog::backdrop { background: #24113766; }
 @media (prefers-reduced-motion: reduce) { .polish-wait::before { animation: none; } }
 .step-next { margin-top: 14px; justify-content: flex-end; }
 @media (max-width: 960px) { .polish-grid { grid-template-columns: minmax(0,1fr); } .polish-bar { flex-direction: column; align-items: stretch; } }
+
+.account-row { align-items: center; gap: 12px; flex-wrap: wrap; }
+.account-row .row-main { flex: 1 1 220px; }
+.account-row .account-stats { padding: 0; border: 0; }
+.account-row.expired .avatar { filter: grayscale(1); opacity: .6; }
+.account-add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 14px; }
+.limit-warn { color: #b42318; }
+.matrix-row .row-main small { display: block; }
