@@ -220,6 +220,7 @@ function tabs(items, current, attribute) {
 }
 
 const WEEKLY_GROUPS = [['topics','AI 热点话题'],['images','AI 热点图文'],['videos','AI 热点视频']];
+const BRIDGE_URL = 'http://127.0.0.1:8792';
 const feedUrl = name => location.protocol === 'file:' ? 'https://hiamberhuang.github.io/amber-social-studio/'+name : './'+name;
 
 function weeklyBoard() {
@@ -649,7 +650,7 @@ function productionPane(p) {
   const filesList = files.map(file => row(file.name, [fileSize(file.size),p.finalVideoId===file.id ? '成片' : ''].filter(Boolean).join(' · '),'file-download',
     `data-id="${esc(file.id)}"`, isVideoFile(file) ? `<div class="actions">${btn('预览','preview-file','small',`data-id="${file.id}"`)}${p.finalVideoId === file.id ? '' : btn('设为成片','set-final','small',`data-id="${file.id}"`)}</div>` : '')).join('');
   return `<div class="editor-grid"><div class="stack">
-    ${video ? section('口播与画面',scriptTable(p),`<div class="actions">${btn('复制给 AI 优化','copy-script-prompt','small')}${btn('粘贴优化结果','paste-script','small')}${btn('＋ 添加一段','add-piece','small')}</div>`) :
+    ${video ? section('口播与画面',scriptTable(p),`<div class="actions">${btn('优化口播脚本','optimize-script','primary small')}${btn('＋ 添加一段','add-piece','small')}</div>`) + (p.scriptNotes?.length ? `<p class="note">需要你补充：${esc(p.scriptNotes.join('；'))}</p>` : '') + `<p class="subtle bridge-tools">本机优化服务没开时：${btn('复制给 AI','copy-script-prompt','small')}${btn('粘贴结果','paste-script','small')}</p>` :
       section('图文分页',projectLayoutPicker(p) + (rows || empty('添加封面或内页，调整顺序后逐页导出。')),btn('＋ 添加'+label,'add-piece','small'))}
     ${p.story || video ? section(video ? '分镜总纲' : '排版笔记',`<form>
       ${editField(video ? '时间、画面与字幕' : '版式与素材要求','story',p.story,'textarea',auto('story'))}
@@ -1362,6 +1363,27 @@ document.addEventListener('click', async event => {
       case 'split-script':
         if (!pieces(p).length && p.script?.trim()) { p.shots = segmentsToShots(scriptSegments(p.script).map(narration => ({narration}))); save(); render(); }
         break;
+      case 'optimize-script': {
+        const raw = (p.script || '').trim() || pieces(p).map(entry => entry.narration).filter(Boolean).join('\n');
+        if (!raw) throw new Error('先在「原始语料」里写下或口述内容。');
+        if (pieces(p).some(entry => entry.visual || entry.fileId) && !confirm('会替换现有的口播与画面表，继续吗？')) break;
+        const projectId = p.id;
+        button.disabled = true; button.textContent = '优化中，约 1 分钟…';
+        try {
+          let response;
+          try { response = await fetch(BRIDGE_URL+'/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:p.title,raw})}); }
+          catch { throw new Error('连不上本机优化服务，请确认它已启动；也可以用下面的复制和粘贴。'); }
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(result.error || '优化失败，请稍后再试。');
+          const target = data.projects.find(entry => entry.id === projectId);
+          if (!target || !Array.isArray(result.rows) || !result.rows.length) throw new Error('没有拿到优化结果。');
+          target.shots = segmentsToShots(result.rows);
+          target.scriptNotes = Array.isArray(result.notes) ? result.notes.map(String).slice(0,8) : [];
+          if (result.title && !target.postTitle) target.postTitle = String(result.title).slice(0,60);
+          if (save()) alertUser('口播脚本已优化');
+        } finally { if (view.page === 'editor' && view.id === projectId) render(); }
+        break;
+      }
       case 'copy-script-prompt': {
         const prompt = scriptPrompt(p);
         if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(prompt); alertUser('已复制，粘贴给 AI 即可'); }
