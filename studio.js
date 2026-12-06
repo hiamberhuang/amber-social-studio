@@ -592,21 +592,27 @@ function style() {
 function editor() {
   const p = project();
   if (!p) return empty('找不到这个项目。', btn('返回内容生产','open-production'));
-  const pane = {draft: draftPane, production: productionPane, variants: variantsPane};
+  const pane = {draft: draftPane, production: productionPane, detail: detailPane, variants: variantsPane};
   return head(p.title, '小红书 · ' + p.format + '　/　' + p.status,
     btn('返回内容生产','open-production','ghost') + btn('编辑排期','edit-schedule','', `data-id="${esc(p.id)}" data-source="project"`) + btn('导出制作包','export','primary')) +
-    tabs([['draft',p.format === '视频笔记' ? '原始语料' : '文案与大纲'],['production',p.format === '视频笔记' ? '口播与画面' : '图文分页'],['variants','平台版本']],view.tab,'data-editor-tab') +
+    tabs([['draft',p.format === '视频笔记' ? '原始语料' : '文案与大纲'],['production',p.format === '视频笔记' ? '口播与画面' : '图文分页'],...(p.format === '视频笔记' ? [['detail','文案与封面']] : []),['variants','平台版本']],view.tab,'data-editor-tab') +
     pane[view.tab](p);
 }
 
 const auto = name => `data-project="${name}"`;
 function draftPane(p) {
+  if (p.format === '视频笔记') return `<section class="card card-pad raw-pane"><form>
+    <textarea name="script" aria-label="原始语料" ${auto('script')} class="raw-input" placeholder="口述或粘贴的原话放这里。">${esc(p.script)}</textarea>
+    <p class="subtle" data-save-status>自动保存到本机</p></form></section>`;
+  return detailPane(p);
+}
+
+function detailPane(p) {
   const video = p.format === '视频笔记';
   const scriptField = editField(video ? '原始语料' : '母稿','script',p.script,'textarea',auto('script')+' class="tall"'+(video ? ' placeholder="口述或粘贴的原话放这里，优化后的脚本在「口播与画面」里。"' : ''));
   return `<div class="editor-grid"><div class="stack">
-    ${section(video ? '原始语料' : '选题与文案',`<form>
+    ${section(video ? '项目信息' : '选题与文案',`<form>
       ${editField('项目名称','title',p.title,'text',auto('title'))}
-      ${video ? scriptField : ''}
       ${video ? '' : editField('个人观点与切入角度','premise',p.premise,'text',auto('premise'))+editField('内容大纲','outline',p.outline,'textarea',auto('outline'))}
       <div class="columns">${selectField('笔记类型','format',FORMATS,p.format,auto('format'))}${selectField('制作状态','status',STATUSES,p.status,auto('status'))}</div>
       ${p.expectedDate || p.projectKind === '商单' ? `<p class="subtle">${esc(p.projectKind || '个人选题')}${p.client ? ' · ' + esc(p.client) : ''} · ${p.expectedDate ? '预计 ' + dateLabel(p.expectedDate) : '日期待定'}</p>` : ''}
