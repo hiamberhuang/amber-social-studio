@@ -549,6 +549,54 @@ function publishState(p,platform) {
   return p.variants.some(item => item.platform === platform) ? '草稿就绪' : '待准备';
 }
 
+const LINK_NAMES = {xhs:'小红书',douyin:'抖音',bilibili:'B站',wxGzh:'公众号',wxSph:'视频号',KWAI:'快手',linkedin:'LinkedIn',twitter:'X',tiktok:'TikTok',instagram:'Instagram',youtube:'YouTube',facebook:'Facebook',threads:'Threads',pinterest:'Pinterest'};
+let linked = null, linkedError = '', linkedLoading = false, authTimer = 0;
+async function loadLinked(force) {
+  if (linkedLoading || (linked && !force)) return;
+  linkedLoading = true;
+  try {
+    const response = await fetch(BRIDGE_URL+'/aitoearn/accounts');
+    if (!response.ok) throw new Error();
+    linked = await response.json(); linkedError = '';
+  } catch { linked = null; linkedError = 'offline'; }
+  linkedLoading = false;
+  if (view.page === 'matrix' && !dialog.open) render();
+}
+function connectedSection() {
+  if (!linked && !linkedError) { loadLinked(); return section('已连接的账号','<p class="subtle">正在读取…</p>'); }
+  if (linkedError) return section('已连接的账号',empty('连不上本机服务，暂时读不到已连接的账号。',btn('重试','reload-linked','small')));
+  if (!linked.sites.length) return section('已连接的账号',empty('还没有接入 AiToEarn。在终端保存 API Key 后，这里会显示真实账号。',btn('我已保存，重新读取','reload-linked','small')));
+  const problems = Object.entries(linked.errors || {}).map(([site,message]) => `<p class="note" role="alert">${site === 'cn' ? '国内站' : '国际站'}：${esc(message)}</p>`).join('');
+  const rows = linked.accounts.map(item => {
+    const ok = item.status === 1;
+    const avatar = safeLink(item.avatar);
+    return `<div class="row account-row ${ok ? '' : 'expired'}">${avatar ? `<img class="avatar" src="${esc(avatar)}" referrerpolicy="no-referrer" alt="">` : `<span class="avatar">${esc(String(item.nickname || '?').slice(0,1))}</span>`}
+      <div class="row-main"><strong>${esc(item.nickname || item.uid || '未命名账号')}</strong>
+      <small>${esc([LINK_NAMES[item.platform] || item.platform,item.fans == null ? '' : Number(item.fans).toLocaleString('zh-CN')+' 粉丝',item.works == null ? '' : item.works+' 个作品',item.statsTime ? '数据更新于 '+String(item.statsTime).slice(0,10) : ''].filter(Boolean).join(' · '))}</small></div>
+      ${badge(ok ? '授权正常' : '需重新授权',ok)}</div>`;
+  }).join('');
+  const connect = linked.platforms.map(item => btn('＋ '+item.name,'connect-account','small',`data-site="${esc(item.site)}" data-platform="${esc(item.platform)}" data-name="${esc(item.name)}"`)).join('');
+  return section('已连接的账号',problems + (rows || empty('AiToEarn 里还没有授权任何账号。')) +
+    (connect ? `<div class="account-add"><span class="subtle">连接账号：</span>${connect}</div>` : '') +
+    (linked.sites.length < 2 ? `<p class="subtle">只接入了${linked.sites[0] === 'cn' ? '国内站，海外平台需要另存国际站的 Key' : '国际站，国内平台需要另存国内站的 Key'}。</p>` : ''),btn('刷新','reload-linked','small'));
+}
+function watchAuth(site,platform,sessionId) {
+  clearTimeout(authTimer);
+  authTimer = setTimeout(async () => {
+    const status = dialog.querySelector('[data-auth-status]');
+    if (!dialog.open || !status) return;
+    try {
+      const response = await fetch(`${BRIDGE_URL}/aitoearn/auth/${site}/${platform}/${sessionId}`);
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      status.textContent = '授权状态：'+result.status;
+      if (/success|done|complete|authorized/i.test(result.status)) { dialog.close(); alertUser('账号已连接'); loadLinked(true); return; }
+      if (/fail|expire|cancel/i.test(result.status)) return;
+    } catch (error) { status.textContent = error.message || '暂时查不到授权状态'; }
+    watchAuth(site,platform,sessionId);
+  }, 3000);
+}
+
 function accountCards() {
   const stats = platform => {
     const posts = data.publications.filter(item => item.platform === platform);
@@ -569,7 +617,7 @@ function accountCards() {
       <div class="actions">${link ? `<a class="button small" href="${esc(link)}" target="_blank" rel="noopener noreferrer">主页 ↗</a>` : ''}${posts ? btn('看数据','review-platform','small',`data-platform="${platform}"`) : ''}</div></div>`;
   })).join('');
   const missing = PLATFORMS.filter(platform => !data.accounts.some(item => item.platform === platform));
-  return section('我的账号',(rows || empty('还没有添加账号。')) + (missing.length ? `<div class="account-add"><span class="subtle">还没添加：</span>${missing.map(platform =>
+  return connectedSection() + section('手动登记的账号',(rows || empty('没接入的平台可以先手动登记。')) + (missing.length ? `<div class="account-add"><span class="subtle">还没添加：</span>${missing.map(platform =>
     btn('＋ '+platform,'new-account','small',`data-platform="${platform}"`)).join('')}</div>` : ''));
 }
 
@@ -1365,6 +1413,18 @@ document.addEventListener('click', async event => {
       case 'matrix-edit': {
         const chosen = data.projects.find(item => item.id === d.projectId);
         if (chosen && PLATFORMS.includes(d.platform)) variantForm(platformDraft(chosen,d.platform),chosen);
+        break;
+      }
+      case 'reload-linked': linked = null; linkedError = ''; render(); break;
+      case 'connect-account': {
+        const response = await fetch(BRIDGE_URL+'/aitoearn/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({site:d.site,platform:d.platform})}).catch(() => null);
+        const result = response ? await response.json().catch(() => ({})) : {};
+        const url = safeLink(result.url);
+        if (!response?.ok || !url || !result.sessionId) throw new Error(result.error || '没能发起授权，请稍后再试。');
+        openDialog('连接'+d.name,`<p>${esc(result.authInstructions?.['zh-CN'] || '打开授权页，用这个平台的账号完成授权。')}</p>
+          <p><a class="button primary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">打开授权页 ↗</a></p>
+          <p class="subtle" data-auth-status>等待你完成授权…</p>`);
+        watchAuth(d.site,d.platform,result.sessionId);
         break;
       }
       case 'handoff-publish': {
