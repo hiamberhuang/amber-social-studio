@@ -14,7 +14,7 @@ const RECORDS = {
 const FORMATS = ['视频笔记', '图文笔记'];
 const STATUSES = ['待制作', '制作中', '待审核', '已定稿', '已发布'];
 const PROJECT_TYPES = ['个人选题', '商单'];
-const INSPIRATION_SOURCES = ['小红书创作中心', '千瓜', 'TikHub 样本', '对标账号', '读者留言', '其他'];
+const INSPIRATION_SOURCES = ['来自我的关注', '对标账号', '读者留言', '其他'];
 const PLATFORMS = ['小红书', '抖音', 'B站', '公众号', 'LinkedIn', 'X', 'TikTok', 'Instagram'];
 const LANGUAGE = ['中文', '英文', '双语'];
 const base = { records: [], topics: [], projects: [], files: [], style: {voice: '', visual: '', samples: ''} };
@@ -35,6 +35,9 @@ let view = {page: 'home', filter: '', id: '', tab: 'draft'};
 let dbPromise;
 let calendarMonth = '';
 let selectedDay = '';
+let weeklyFeed = null;
+let weeklyState = location.protocol === 'file:' ? 'empty' : 'loading';
+let mediaPreviewUrl = '';
 
 const esc = (value = '') => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
 const id = () => globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
@@ -82,6 +85,7 @@ function save() {
 }
 
 function go(page, params = {}) {
+  if (mediaPreviewUrl) { URL.revokeObjectURL(mediaPreviewUrl); mediaPreviewUrl = ''; }
   view = {page, filter: '', id: '', tab: 'draft', ...params};
   render();
   window.scrollTo(0, 0);
@@ -90,10 +94,8 @@ function go(page, params = {}) {
 function render() {
   const active = view.page === 'editor' ? 'projects' : view.page;
   document.querySelector('#navigation').innerHTML = Object.entries(NAV).map(([key, [label, icon]]) =>
-    (key === 'inspiration' ? '<div class="nav-label">收集与策划</div>' : key === 'projects' ? '<div class="nav-label">制作</div>' : '') +
     `<button class="nav-item" data-nav="${key}" ${key === active ? 'aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${icon}</span>${label}</button>`
   ).join('');
-  document.querySelector('#crumb').innerHTML = `个人工作区　/　<strong>${NAV[active]?.[0] ?? ''}</strong>`;
   const pages = {home, inspiration, assets, topics, projects, style, editor};
   content.innerHTML = (storageError ? `<p class="note" role="alert">${esc(storageError)}</p>` : '') + pages[view.page]();
 }
@@ -193,8 +195,43 @@ function growth(item) {
   return Number(item.previous) > 0 && item.current !== '' ? (Number(item.current) - Number(item.previous)) / Number(item.previous) : null;
 }
 
+const WEEKLY_GROUPS = [['topics','AI 热点话题'],['images','AI 热点图文'],['videos','AI 热点视频']];
+
+function weeklyBoard() {
+  const summary = weeklyFeed
+    ? [weeklyFeed.start + ' 至 ' + weeklyFeed.end, weeklyFeed.method].filter(Boolean).join(' · ')
+    : weeklyState === 'loading' ? '正在读取周榜…' : weeklyState === 'error' ? '周榜读取失败，请稍后刷新。' : '等待首期数据。';
+  return `<p class="weekly-period subtle" role="status">${esc(summary)}</p><div class="weekly-grid">${WEEKLY_GROUPS.map(([key,label]) => {
+    const items = weeklyFeed?.[key] || [];
+    return section(label,items.map((item,index) => {
+      const link = safeLink(item.url);
+      return `<div class="row weekly-row"><span class="rank">${index+1}</span><div class="row-main">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${esc(item.title)}</a>` : `<strong>${esc(item.title)}</strong>`}
+      <small>${esc([item.author,item.metric,item.detail].filter(Boolean).join(' · '))}</small></div>${btn('收藏','save-weekly','small',`data-group="${key}" data-index="${index}"`)}</div>`;
+    }).join('') || empty('本期暂无可展示条目。'),badge('Top 5',true));
+  }).join('')}</div>`;
+}
+
+async function loadWeekly() {
+  if (location.protocol === 'file:') return;
+  try {
+    const response = await fetch('./weekly-ai.json',{cache:'no-cache'});
+    if (!response.ok) throw new Error('周榜无法读取');
+    const candidate = await response.json();
+    if (candidate.status === 'ready' && WEEKLY_GROUPS.every(([k]) => Array.isArray(candidate[k]))) {
+      for (const [k] of WEEKLY_GROUPS) candidate[k] = candidate[k].slice(0,5);
+      weeklyFeed = candidate;
+    }
+    weeklyState = weeklyFeed ? 'ready' : 'empty';
+  } catch { weeklyState = 'error'; }
+  if (view.page === 'inspiration' && (!view.filter || view.filter === 'weekly')) render();
+}
+
 function inspiration() {
-  const filter = view.filter || 'trend';
+  const filter = view.filter || 'weekly';
+  const choices = tabs([['weekly','AI 热点周榜'],['trend','大众情绪'],['benchmark','对标账号']],filter,'data-filter');
+  if (filter === 'weekly') {
+    return head('灵感来源','查看小红书 AI 周榜，收藏值得研究的内容。') + choices + weeklyBoard();
+  }
   const rows = data.records.filter(item => item.kind === filter);
   const isTrend = filter === 'trend';
   const sorted = isTrend && view.sort === 'growth'
@@ -204,10 +241,7 @@ function inspiration() {
       : recordOrder(rows);
   const desc = isTrend ? '记录 AI 赛道话题、读者问题和可核对的增长数据。' : '收藏达人代表作，留下值得借鉴的开场、节奏和图文结构。';
   return head('灵感来源',desc,btn('＋ 添加灵感','new-record','primary',`data-kind="${filter}"`)) +
-    tabs([['trend','大众情绪'],['benchmark','对标账号']],filter,'data-filter') +
-    `<div class="source-shortcuts" aria-label="灵感来源入口">${isTrend
-      ? '<a href="https://creator.xiaohongshu.com/" target="_blank" rel="noopener noreferrer">小红书创作中心</a><a href="https://app.qian-gua.com/" target="_blank" rel="noopener noreferrer">千瓜</a><a href="https://docs.tikhub.io/420136398e0" target="_blank" rel="noopener noreferrer">TikHub 关键词样本</a><span>录入同口径数据后查看趋势</span>'
-      : '<span>收藏视频或图文代表作，保留原链接与可借鉴的表达方式。</span>'}</div>` +
+    choices +
     (isTrend ? tabs([['recent','最近记录'],['volume','讨论量'],['growth','爬升幅度']],view.sort || 'recent','data-sort') : '') +
     section(isTrend ? 'AI 赛道观察' : '代表作收藏',
       sorted.map(item => {
@@ -268,7 +302,8 @@ function draftPane(p) {
   return `<div class="editor-grid"><div class="stack">
     ${section('选题与口播',`<form>
       ${editField('项目名称','title',p.title,'text',auto('title'))}
-      ${editField('要讲什么','premise',p.premise,'text',auto('premise'))}
+      ${editField('个人观点与切入角度','premise',p.premise,'text',auto('premise'))}
+      ${editField('内容大纲','outline',p.outline,'textarea',auto('outline'))}
       <div class="columns">${selectField('笔记类型','format',FORMATS,p.format,auto('format'))}${selectField('制作状态','status',STATUSES,p.status,auto('status'))}</div>
       ${p.expectedDate || p.projectKind === '商单' ? `<p class="subtle">${esc(p.projectKind || '个人选题')}${p.client ? ' · ' + esc(p.client) : ''} · ${p.expectedDate ? '预计 ' + dateLabel(p.expectedDate) : '日期待定'}</p>` : ''}
       ${editField(p.format === '视频笔记' ? '口播稿' : '母稿','script',p.script,'textarea',auto('script')+' class="tall"')}
@@ -290,19 +325,71 @@ function checklist(p) {
 function productionPane(p) {
   const linked = data.records.filter(item => p.assetIds.includes(item.id));
   const files = data.files.filter(file => p.fileIds.includes(file.id));
-  return `<div class="editor-grid"><div class="stack">${section(p.format === '视频笔记' ? '分镜与剪辑' : '逐页图文',`<form>
-    ${editField(p.format === '视频笔记' ? '时间、画面与字幕' : '页码、画面与文案','story',p.story,'textarea',auto('story')+' class="tall"')}
-    <p class="subtle" data-save-status>自动保存到本机</p></form>`)}
-    ${section('项目附件',files.map(file => row(file.name,fileSize(file.size),'file-download',`data-id="${esc(file.id)}"`)).join('') || empty('可添加真实录屏、口播原片、成片或图片。'),btn('上传文件','attach-project','small'))}</div>
-    <div class="stack">${section('引用素材',linked.map(item => row(item.title,RECORDS[item.kind][0],'edit-record',`data-id="${esc(item.id)}"`)).join('') || empty('项目还没有引用素材。'),btn('关联素材','link-assets','small'))}${section('制作清单',checklist(p),btn('添加事项','new-check','small'))}</div></div>`;
+  const video = p.format === '视频笔记';
+  const collection = video ? p.shots || [] : p.pages || [];
+  const label = video ? '镜头' : '页面';
+  const rows = collection.map((item,index) => {
+    const idAttr = `data-id="${esc(item.id)}"`;
+    const move = (label,delta) => btn(label,'move-piece','small',`${idAttr} data-delta="${delta}"`);
+    const detail = video ? [item.timing,item.visual,item.narration].filter(Boolean).join(' · ') : item.body;
+    return `<div class="row story-row"><div class="row-main"><button class="row-link" data-action="edit-piece" ${idAttr}>${index+1}. ${esc(item.title)}</button><small>${esc(detail)}</small></div><div class="actions">
+      ${index ? move('上移',-1) : ''}${index<collection.length-1 ? move('下移',1) : ''}
+      ${video ? (item.fileId ? btn('预览片段','preview-piece','small',idAttr) : '') : btn('PNG','page-png','small',idAttr)}</div></div>`;
+  }).join('');
+  const filesList = files.map(file => row(file.name, [fileSize(file.size),p.finalVideoId===file.id ? '成片' : ''].filter(Boolean).join(' · '),'file-download',
+    `data-id="${esc(file.id)}"`, isVideoFile(file) ? `<div class="actions">${btn('预览','preview-file','small',`data-id="${file.id}"`)}${p.finalVideoId === file.id ? '' : btn('设为成片','set-final','small',`data-id="${file.id}"`)}</div>` : '')).join('');
+  return `<div class="editor-grid"><div class="stack">
+    ${section(video ? '视频分镜' : '图文分页',rows || empty(video ? '添加镜头，填写画面、口播和选用的素材。' : '添加封面或内页，调整顺序后逐页导出。'),btn('＋ 添加'+label,'add-piece','small'))}
+    ${p.story || video ? section(video ? '分镜总纲' : '排版笔记',`<form>
+      ${editField(video ? '时间、画面与字幕' : '版式与素材要求','story',p.story,'textarea',auto('story'))}
+      <p class="subtle" data-save-status>自动保存到本机</p></form>`,video && p.story && !collection.length ? btn('拆成分镜','split-shots','small') : '') : ''}
+    ${section('项目附件',filesList || empty('可添加真实录屏、口播原片、成片或图片。'),btn('添加文件','attach-project','small'))}</div>
+    <div class="stack">${section('引用素材',linked.map(item => row(item.title,RECORDS[item.kind][0],'edit-record',`data-id="${esc(item.id)}"`)).join('') || empty('项目还没有引用素材。'),btn('关联素材','link-assets','small'))}
+    ${section('制作清单',checklist(p),btn('添加事项','new-check','small'))}</div></div>`;
+}
+
+function isVideoFile(file) {
+  return file.type?.startsWith('video/') || /\.(mp4|mov|webm|m4v|ogv)$/i.test(file.name);
+}
+function pieces(p) {
+  const key = p.format === '视频笔记' ? 'shots' : 'pages';
+  return p[key] ||= [];
+}
+function pieceForm(p,item = {}) {
+  const video = p.format === '视频笔记';
+  const files = data.files.filter(file => p.fileIds.includes(file.id) && isVideoFile(file));
+  openDialog((item.id ? '编辑' : '添加')+(video ? '镜头' : '页面'),`<form data-form="piece" data-id="${esc(item.id)}">
+    ${editField(video ? '镜头名称' : '页面标题','title',item.title,'text','required maxlength="60"')}
+    ${video ? `${editField('成片时间段','timing',item.timing,'text','placeholder="例如 0–7 秒"')}
+    ${editField('画面和剪辑','visual',item.visual,'textarea')}
+    ${editField('口播或字幕','narration',item.narration,'textarea')}
+    <label class="field">使用的视频素材<select name="fileId"><option value="">待选择</option>${files.map(file => `<option value="${file.id}" ${item.fileId === file.id ? 'selected' : ''}>${esc(file.name)}</option>`).join('')}</select></label>
+    <div class="columns">${editField('原片起点（秒）','inTime',item.inTime,'number','min="0" step="0.1"')}${editField('原片终点（秒）','outTime',item.outTime,'number','min="0" step="0.1"')}</div>`
+    : `${editField('页面正文','body',item.body,'textarea','maxlength="260"')}${selectField('版式','theme',['暖白','深紫'],item.theme)}`}
+    ${actions('保存',item.id ? btn('移除','remove-piece','danger small',`data-id="${esc(item.id)}"`) : '')}</form>`);
+}
+
+async function showVideo(file,item = {}) {
+  if (!file) throw new Error('找不到这段视频素材。');
+  const blob = await fileTransaction('readonly',store => store.get(file.id));
+  if (!blob) throw new Error('这段视频未保存在当前浏览器。');
+  openDialog(file.name,'<video class="video-preview" controls playsinline preload="metadata"></video>');
+  const video = dialog.querySelector('video');
+  mediaPreviewUrl = URL.createObjectURL(blob);
+  video.src = mediaPreviewUrl;
+  const start = Math.max(0,Number(item.inTime) || 0);
+  const end = Number(item.outTime);
+  video.addEventListener('loadedmetadata',() => { video.currentTime = Math.min(start,video.duration || start); },{once:true});
+  if (end > start) video.addEventListener('timeupdate',() => { if (video.currentTime >= end) video.pause(); });
 }
 
 function variantsPane(p) {
-  return section('其他平台版本',p.variants.length ? p.variants.map(item => row(item.platform, item.language + ' · ' + (item.title || '待拟标题'), 'edit-variant', `data-id="${esc(item.id)}"`, badge('可编辑',true))).join('') :
+  return section('其他平台版本',p.variants.length ? p.variants.map(item => row(item.platform, [item.language,item.format,item.expectedDate ? '预计 '+dateLabel(item.expectedDate) : '',item.title || '待拟标题'].filter(Boolean).join(' · '), 'edit-variant', `data-id="${esc(item.id)}"`, badge('可编辑',true))).join('') :
     empty('从当前笔记复制文案作为起点，再按各平台的受众调整。'),btn('＋ 新建版本','new-variant','small'));
 }
 
 function openDialog(title, body) {
+  if (mediaPreviewUrl) { URL.revokeObjectURL(mediaPreviewUrl); mediaPreviewUrl = ''; }
   if (dialog.open) dialog.close();
   dialog.innerHTML = `<div class="dialog-body"><div class="dialog-head"><h2 id="dialog-title">${esc(title)}</h2>${btn('×','close','ghost small dismiss','aria-label="关闭"')}</div>${body}</div>`;
   dialog.showModal();
@@ -330,7 +417,7 @@ function recordForm(kind, item = {}) {
     ${material ? selectField('公开范围','visibility',['待确认公开范围','仅内部使用','可公开引用'],item.visibility) : ''}
     ${material ? `<label class="field">${file ? '更换附件' : '添加附件'}<input type="file" name="attachment"></label>` : ''}
     ${file ? btn('下载现有附件','file-download','small',`data-id="${esc(file.id)}"`) : ''}
-    ${actions('保存记录',item.id ? btn('删除记录','delete-record','danger small',`data-id="${esc(item.id)}"`) : '')}</form>`);
+    ${actions('保存记录',item.id ? btn('删除记录','delete-record','danger small',`data-id="${esc(item.id)}"`) + btn('转成选题','record-topic','small',`data-id="${esc(item.id)}"`) : '')}</form>`);
 }
 
 function topicForm(item = {}) {
@@ -395,10 +482,12 @@ function createProject(fields, topic) {
 
 function variantForm(item) {
   const p = project();
-  const current = item || {platform:'抖音',language:'中文',title:p.postTitle || p.title,caption:p.caption,script:p.script};
+  const current = item || {platform:'抖音',language:'中文',format:p.format,title:p.postTitle || p.title,caption:p.caption,script:p.script,cover:p.cover};
   openDialog(item ? '编辑平台版本' : '新建平台版本',`<form data-form="variant" data-id="${esc(item?.id)}">
     <div class="columns">${selectField('平台','platform',PLATFORMS,current.platform)}${selectField('语言','language',LANGUAGE,current.language)}</div>
+    <div class="columns">${selectField('版本形式','format',[...FORMATS,'长文','短帖'],current.format || p.format)}${editField('预计发布日期','expectedDate',current.expectedDate,'date')}</div>
     ${editField('平台标题','title',current.title,'text','required')}
+    ${editField('平台封面文案','cover',current.cover)}
     ${editField('平台正文','caption',current.caption,'textarea')}
     ${editField('视频口播或图文改稿','script',current.script,'textarea')}
     ${actions('保存此版本')}</form>`);
@@ -417,6 +506,10 @@ function search(query) {
   const results = newest(all).filter(item => [item.title,item.notes,item.angle,item.premise,item.script].some(value => (value || '').toLowerCase().includes(q))).slice(0,15);
   document.querySelector('#search-results').innerHTML = results.map(item => row(item.title,item.type,item.action,`data-id="${esc(item.id)}"`)).join('') || empty('没有找到匹配的内容。');
 }
+
+dialog.addEventListener('close',() => {
+  if (!dialog.open && mediaPreviewUrl) { URL.revokeObjectURL(mediaPreviewUrl); mediaPreviewUrl = ''; }
+});
 
 function database() {
   if (!dbPromise) dbPromise = new Promise((resolve,reject) => {
@@ -512,12 +605,51 @@ function coverImage(p) {
 
 function markdown(p) {
   const chunks = [
-    ['内容角度',p.premise], ['发布标题',p.postTitle], ['笔记正文',p.caption],
+    ['内容角度',p.premise], ['内容大纲',p.outline], ['发布标题',p.postTitle], ['笔记正文',p.caption],
     ['封面', [p.cover,p.coverSub].filter(Boolean).join('\n')], ['口播或母稿',p.script], ['分镜或分页',p.story],
     ['制作清单',p.checks.map(item => `- [${item.done ? 'x' : ' '}] ${item.text}`).join('\n')],
-    ['平台版本',p.variants.map(item => `### ${item.platform} · ${item.language}\n\n${item.title}\n\n${item.caption}\n\n${item.script}`).join('\n\n')]
+    ['图文分页',(p.pages || []).map((item,i) => `### ${i+1}. ${item.title}\n\n${item.body || ''}`).join('\n\n')],
+    ['视频镜头',(p.shots || []).map((item,i) => `### ${i+1}. ${item.title}\n\n${[item.timing,item.visual,item.narration].filter(Boolean).join('\n\n')}${item.fileId ? '\n\n素材：'+(data.files.find(file => file.id === item.fileId)?.name || '')+' '+(item.inTime || '0')+'–'+(item.outTime || '结尾') : ''}`).join('\n\n')],
+    ['平台版本',p.variants.map(item => `### ${item.platform} · ${item.language}\n\n${[item.format,item.expectedDate,item.title,item.cover,item.caption,item.script].filter(Boolean).join('\n\n')}`).join('\n\n')]
   ];
   return `# ${p.title}\n\n小红书 · ${p.format} · ${p.status}\n\n${chunks.filter(([,value]) => value).map(([label,value]) => `## ${label}\n\n${value}`).join('\n\n')}\n`;
+}
+
+function pageImage(item) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1080; canvas.height = 1440;
+  const ctx = canvas.getContext('2d');
+  const dark = item.theme === '深紫';
+  ctx.fillStyle = dark ? '#5b21b6' : '#faf9f7';
+  ctx.fillRect(0,0,1080,1440);
+  ctx.fillStyle = dark ? '#ede9fe' : '#5b21b6';
+  ctx.fillRect(88,130,72,9);
+  ctx.textBaseline = 'top';
+  const family = '-apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+  const wrap = (value,size,weight) => {
+    ctx.font = `${weight} ${size}px ${family}`;
+    const lines = [''];
+    for (const char of value) {
+      const i = lines.length-1;
+      if (char === '\n') lines.push('');
+      else if (lines[i] && ctx.measureText(lines[i]+char).width > 904) lines.push(char);
+      else lines[i] += char;
+    }
+    return lines;
+  };
+  const titleLines = wrap(item.title,66,720);
+  const titleBottom = 210 + titleLines.length*86;
+  ctx.fillStyle = dark ? '#faf9f7' : '#0f1419';
+  titleLines.forEach((line,i) => ctx.fillText(line,88,210+i*86));
+  const body = (item.body || '').replace(/\n{3,}/g,'\n\n');
+  let size = 38, lines = wrap(body,size,430);
+  while (lines.length*size*1.52 > 1280-titleBottom && size>16) {
+    size -= 2;
+    lines = wrap(body,size,430);
+  }
+  if (lines.length*size*1.52 > 1280-titleBottom) throw new Error('这一页的换行过多，请拆成两页后导出。');
+  lines.forEach((line,i) => ctx.fillText(line,88,titleBottom+20+i*size*1.52));
+  return new Promise((resolve,reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('图文页生成失败。')),'image/png'));
 }
 
 const crcTable = Uint32Array.from({length:256},(_,entry) => {
@@ -568,10 +700,16 @@ async function exportProject(p) {
   }
   const entries = [{name:'制作稿.md',blob:new Blob([markdown(p)])}];
   if (p.cover.trim()) entries.push({name:'封面.png',blob:await coverImage(p)});
+  if (p.format === '图文笔记') {
+    for (const [index,item] of (p.pages || []).entries()) {
+      entries.push({name:`图文/${String(index+1).padStart(2,'0')}-${validName(item.title)}.png`,blob:await pageImage(item)});
+    }
+  }
   for (const [index, file] of attachments.entries()) {
     const blob = await fileTransaction('readonly',store => store.get(file.id));
     if (!blob) throw new Error(`缺少附件「${file.name}」。重新添加后再导出。`);
-    entries.push({name:`附件/${index+1}-${validName(file.name)}`,blob});
+    const folder = file.id === p.finalVideoId ? '成片' : '附件';
+    entries.push({name:`${folder}/${index+1}-${validName(file.name)}`,blob});
   }
   download(await zipFiles(entries),validName(p.title)+'-制作包.zip');
   alertUser('制作包已导出');
@@ -597,8 +735,14 @@ document.addEventListener('click', async event => {
       case 'quick':
         openDialog('新建',`<div class="stack">${btn('收集大众情绪','new-record','', 'data-kind="trend"')}${btn('添加对标作品','new-record','', 'data-kind="benchmark"')}${btn('添加个人素材','new-record','', 'data-kind="personal"')}${btn('录入客户 brief','new-record','', 'data-kind="brief"')}${btn('新建选题','new-topic')}${btn('开始创作项目','new-project','primary')}</div>`);
         break;
+      case 'save-weekly': {
+        const entry = weeklyFeed?.[d.group]?.[Number(d.index)];
+        if (entry) recordForm('trend',{title:entry.title,url:entry.url,notes:entry.detail,sourceName:'其他'});
+        break;
+      }
       case 'new-record': recordForm(d.kind); break;
       case 'edit-record': if (item) recordForm(item.kind,item); break;
+      case 'record-topic': if (item) topicForm({title:item.title,links:[item.id]}); break;
       case 'delete-record':
         if (item && confirm('删除这条记录及其关联？')) {
           data.records = data.records.filter(record => record.id !== item.id);
@@ -634,6 +778,46 @@ document.addEventListener('click', async event => {
       }
       case 'calendar-day': selectedDay = selectedDay === d.day ? '' : d.day; render(); break;
       case 'open-project': if (dialog.open) dialog.close(); go('editor',{id:d.id}); break;
+      case 'add-piece': pieceForm(p); break;
+      case 'edit-piece': pieceForm(p,pieces(p).find(item => item.id === d.id)); break;
+      case 'remove-piece': {
+        const list = pieces(p);
+        const index = list.findIndex(item => item.id === d.id);
+        if (index >= 0) { list.splice(index,1); save(); dialog.close(); render(); }
+        break;
+      }
+      case 'move-piece': {
+        const list = pieces(p);
+        const index = list.findIndex(item => item.id === d.id);
+        const next = index + Number(d.delta);
+        if (index >= 0 && next >= 0 && next < list.length) {
+          [list[index],list[next]] = [list[next],list[index]];
+          save(); render();
+        }
+        break;
+      }
+      case 'split-shots':
+        if (!pieces(p).length) {
+          p.shots = p.story.split('\n').filter(line => line.trim()).map((line,index) => {
+            const [timing,...visual] = line.trim().split('　');
+            return {id:id(),title:'镜头 '+(index+1),timing:visual.length ? timing : '',visual:visual.length ? visual.join('　') : timing};
+          });
+          save(); render();
+        }
+        break;
+      case 'preview-file': await showVideo(data.files.find(file => file.id === d.id)); break;
+      case 'preview-piece': {
+        const item = pieces(p).find(item => item.id === d.id);
+        await showVideo(data.files.find(file => file.id === item?.fileId),item);
+        break;
+      }
+      case 'set-final': p.finalVideoId = d.id; save(); render(); break;
+      case 'page-png': {
+        const item = pieces(p).find(item => item.id === d.id);
+        download(await pageImage(item),validName(item.title)+'.png');
+        alertUser('图文页已下载');
+        break;
+      }
       case 'new-variant': variantForm(); break;
       case 'edit-variant': variantForm(p.variants.find(item => item.id === d.id)); break;
       case 'link-assets':
@@ -718,6 +902,13 @@ document.addEventListener('submit', async event => {
         break;
       }
       case 'new-project': createProject(fields); return;
+      case 'piece': {
+        if (fields.outTime && Number(fields.outTime) <= Number(fields.inTime || 0)) throw new Error('原片终点必须晚于起点。');
+        const collection = pieces(p);
+        const current = collection.find(item => item.id === form.dataset.id);
+        if (current) Object.assign(current,fields); else collection.push({...fields,id:id()});
+        break;
+      }
       case 'variant': {
         const current = p.variants.find(item => item.id === form.dataset.id);
         if (current) Object.assign(current,fields); else p.variants.push({...fields,id:id()});
@@ -781,3 +972,4 @@ document.addEventListener('keydown', event => {
   }
 });
 render();
+loadWeekly();
