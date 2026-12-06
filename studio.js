@@ -18,26 +18,29 @@ const INSPIRATION_SOURCES = ['来自我的关注', '对标账号', '读者留言
 const PLATFORMS = ['小红书', '抖音', 'B站', '公众号', 'LinkedIn', 'X', 'TikTok', 'Instagram'];
 const LANGUAGE = ['中文', '英文', '双语'];
 const GRAPHIC_TEMPLATES = {
-  thread: {name:'推文体',desc:'署名、短段落、每页一个判断。',pages:[
-    ['一句话观点','每次打开 AI，我会先写下自己想要的交付物。\n\n同样是查资料，最后要的是参考链接，还是一份能直接改的稿？'],
-    ['展开一个例子','我把一个模糊的问题改成了这样的请求：给我三个能拍成视频的选题，每个都要有一个具体例子。'],
-    ['收尾','下次发出第一条提示词之前，试试先给最终文件起个名字。']
-  ]},
-  editorial: {name:'白底长文',desc:'白底黑字，用段落和横图展开一条观点。',pages:[
-    ['首段观点','把碎片攒成素材库，第一步是写清楚它为什么值得留。\n\n一条备忘里，我会放原话、出处，和我自己对这句话的理解。'],
-    ['正文与配图','回头写稿时，就能分清哪一句是我的，哪一句需要找回原始来源。\n\n把想留住的例子和画面放在这一页。']
-  ]},
-  evidence: {name:'截图实测',desc:'保留结果截图，用一句话说清读者该看哪里。',ref:'https://m.sohu.com/a/1072268698_121675819',pages:[
-    ['先看结果','用同一份会议记录做两版摘要。先比较有没有写清负责人、截止时间和下一步。'],
-    ['过程截图','这一页给出原始输入和关键步骤，读者可以照着自己的材料再试一遍。'],
-    ['保留一个判断','最值得检查的是它有没有把待确认的事项写成已经决定的事。']
-  ]},
-  poster: {name:'大字封面轮播',desc:'封面抛问题，内页按步骤展开。',ref:'https://m.sohu.com/a/1062621298_121675819',pages:[
-    ['封面大标题','给每周写周报的人一份开写清单。'],
-    ['第一步','先问谁会看。留给自己、同步给同事，和发给读者，要保留的信息各不相同。'],
-    ['下一步','再问读完以后要做什么。需要跟进的那一项，提前放到第一屏。']
-  ]}
+  thread: {name:'推文体',pages:['开场','一个发现','下一个发现']},
+  editorial: {name:'白底长文',pages:['标题与导语','原文与批注','展开观点']},
+  evidence: {name:'工具实测',pages:['封面','工具与用法','实测截图']},
+  poster: {name:'大字封面轮播',pages:['封面大标题','第一步','下一步']}
 };
+const NOTE_REFERENCES = {
+  '6affd46800000000160331b4': {layout:'evidence',title:'DSH 插件区也太好逛了吧',author:'数字生命卡兹克',images:32,
+    cover:'https://sns-i11-ae.rednotecdn.com/spectrum/1040g34o327pgpgjhme705om9gsr5bo3lk3ic7l0',pattern:'插画封面，内页用截图逐个讲工具。'},
+  '6a5c6ef700000000010313b8': {layout:'thread',title:'WAIC 第三天！快速盘点AI 硬件从夯到拉',author:'加七个七（AI 创业中）',images:8,
+    cover:'https://sns-i11-ae.rednotecdn.com/1040g2sg322r82285noe04a1cp60o9ic3lgeuq9g',pattern:'署名、短段落和现场图，一页讲一个观察。'},
+  '6b06ab9b000000002b03b8ff': {layout:'editorial',title:'浅浅聊一下爆火的小豆和Muse',author:'丝诺姐姐',images:14,
+    cover:'https://sns-i11-ae.rednotecdn.com/1040g2sg32806m0m26ae0415tc2gajdkm48c265g',pattern:'白底长文，穿插引文、截图和小标题。'}
+};
+const noteUrl = id => `https://www.xiaohongshu.com/explore/${id}`;
+const profileUrl = id => `https://www.xiaohongshu.com/user/profile/${id}`;
+const BENCHMARK_CANDIDATES = [
+  {id:'62c98736000000001501e075',name:'数字生命卡兹克',focus:'AI 工具实测',reason:'把长教程拆成封面、截图和能跟做的步骤。',example:noteUrl('6affd46800000000160331b4')},
+  {id:'5a7ec184e8ac2b2c764cc983',name:'加七个七（AI 创业中）',focus:'AI 硬件与创业现场',reason:'用推文体串起展会现场、产品图和个人判断。',example:noteUrl('6a5c6ef700000000010313b8')},
+  {id:'55f920a9c2bdeb18338ab696',name:'丝诺姐姐',focus:'AI 产品体验',reason:'从自己使用产品的场景切入，把观点和体验截图写成图文。',example:noteUrl('6b06ab9b000000002b03b8ff')},
+  {id:'5c696b98000000001003043b',name:'歸藏',focus:'AI 创作与设计',reason:'把工具、使用场景和作品成图一起展示。',example:'https://github.com/op7418/guizang-social-card-skill'},
+  {id:'qiaomu',name:'向阳乔木',focus:'AI 工作流 · 跨平台',reason:'把具体工具和工作流整理成可操作的步骤。',profile:'https://www.qiaomu.ai/'},
+  {id:'xiaohu',name:'小互',focus:'AI 资讯解读 · 跨平台',reason:'用图和短解读讲清新工具、新功能能用来做什么。',profile:'https://xiaohu.ai/'}
+];
 
 const base = { records: [], topics: [], projects: [], files: [], style: {voice: '', visual: '', samples: ''} };
 let data = structuredClone(base);
@@ -60,6 +63,7 @@ let calendarMonth = '';
 let selectedDay = '';
 let weeklyFeed = null;
 let weeklyState = 'loading';
+let benchmarkGrowth = null;
 let mediaPreviewUrl = '';
 
 const esc = (value = '') => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
@@ -121,7 +125,6 @@ function render() {
   ).join('');
   const pages = {home, inspiration, production, matrix, review, assets, projects, style, editor};
   content.innerHTML = (storageError ? `<p class="note" role="alert">${esc(storageError)}</p>` : '') + pages[view.page]();
-  content.querySelectorAll('[data-note-sample]').forEach(canvas => paintNoteSample(canvas,canvas.dataset.noteSample,0));
 }
 
 function todayKey() {
@@ -216,6 +219,7 @@ function tabs(items, current, attribute) {
 }
 
 const WEEKLY_GROUPS = [['topics','AI 热点话题'],['images','AI 热点图文'],['videos','AI 热点视频']];
+const feedUrl = name => location.protocol === 'file:' ? 'https://hiamberhuang.github.io/amber-social-studio/'+name : './'+name;
 
 function weeklyBoard() {
   const summary = weeklyFeed
@@ -232,9 +236,8 @@ function weeklyBoard() {
 }
 
 async function loadWeekly() {
-  const url = location.protocol === 'file:' ? 'https://hiamberhuang.github.io/amber-social-studio/weekly-ai.json' : './weekly-ai.json';
   try {
-    const response = await fetch(url,{cache:'no-cache',credentials:'omit'});
+    const response = await fetch(feedUrl('weekly-ai.json'),{cache:'no-cache',credentials:'omit'});
     if (!response.ok) throw new Error('周榜无法读取');
     const candidate = await response.json();
     if (candidate.status === 'ready' && WEEKLY_GROUPS.every(([k]) => Array.isArray(candidate[k]))) {
@@ -246,6 +249,47 @@ async function loadWeekly() {
   if (view.page === 'inspiration' && (!view.filter || view.filter === 'radar')) render();
 }
 
+async function loadBenchmarkGrowth() {
+  try {
+    const response = await fetch(feedUrl('benchmark-growth.json'),{cache:'no-cache',credentials:'omit'});
+    if (!response.ok) return;
+    const feed = await response.json();
+    const days = (Date.parse(feed.end) - Date.parse(feed.start)) / 86400000;
+    if (feed.status !== 'ready' || days !== 7 || !safeLink(feed.sourceUrl) || !Array.isArray(feed.candidates)) return;
+    const verified = new Map();
+    for (const item of feed.candidates) {
+      if (typeof item.name !== 'string' || !item.name.trim() || !/^[a-f\d]{24}$/.test(item.id) ||
+        ![item.before,item.after].every(n => Number.isSafeInteger(n) && n >= 0) || item.after <= item.before) continue;
+      verified.set(item.id,{id:item.id,name:item.name,focus:item.focus || 'AI 内容',reason:item.reason || '',before:item.before,after:item.after});
+    }
+    benchmarkGrowth = {...feed,candidates:[...verified.values()].sort((a,b) => (b.after-b.before)-(a.after-a.before)).slice(0,20)};
+    if (view.page === 'inspiration' && view.filter === 'benchmark' && !content.querySelector('[name="candidate"]:checked')) render();
+  } catch { /* The editorial shortlist remains usable without a growth edition. */ }
+}
+
+function recommendedAccounts() {
+  const initial = new Map(BENCHMARK_CANDIDATES.map(item => [item.id,item]));
+  const ranked = (benchmarkGrowth?.candidates || []).map(item => ({...initial.get(item.id),...item}));
+  const rankedIds = new Set(ranked.map(item => item.id));
+  return [...ranked,...BENCHMARK_CANDIDATES.filter(item => !rankedIds.has(item.id))];
+}
+
+function benchmarkPanel() {
+  const saved = newest(data.records.filter(item => item.kind === 'benchmark'));
+  const added = new Set(saved.map(item => item.candidateId));
+  const candidates = recommendedAccounts().filter(item => !added.has(item.id));
+  const source = benchmarkGrowth?.candidates.length ? `<p class="subtle">${esc(benchmarkGrowth.start)} 至 ${esc(benchmarkGrowth.end)} · 有连续数据的候选按净增粉丝排序 · <a href="${esc(safeLink(benchmarkGrowth.sourceUrl))}" target="_blank" rel="noopener noreferrer">数据来源</a></p>` :
+    '<p class="subtle">首批按内容方向推荐。有两期可比粉丝数后，这里会优先显示近 7 天涨粉候选。</p>';
+  const candidateRows = candidates.map(item => `<div class="benchmark-candidate">
+    <label><input type="checkbox" name="candidate" value="${esc(item.id)}"><span><strong>${esc(item.name)}</strong><small>${esc(item.focus)}${item.reason ? ' · '+esc(item.reason) : ''}</small></span></label>
+    <div class="benchmark-links">${typeof item.after === 'number' ? `<strong class="growth-value">近 7 天 +${(item.after-item.before).toLocaleString('zh-CN')}</strong>` : ''}
+    <a href="${esc(item.profile || profileUrl(item.id))}" target="_blank" rel="noopener noreferrer">主页 ↗</a>
+    ${item.example ? `<a href="${esc(item.example)}" target="_blank" rel="noopener noreferrer">代表作 ↗</a>` : ''}</div>
+  </div>`).join('');
+  return section('备选账号',source+(candidateRows ? `<form data-form="benchmark-picks" class="benchmark-picks">${candidateRows}<div class="actions"><button type="submit" class="button primary" disabled>加入对标</button></div></form>` : empty('本批备选账号已全部加入。'))) +
+    `<div class="production-list">${section('我的对标账号与代表作',saved.map(item => row(item.title,[item.account === item.title ? '' : item.account,item.format,item.notes].filter(Boolean).join(' · '),'edit-record',`data-id="${esc(item.id)}"`)).join('') || empty('勾选想长期参考的账号。'))}</div>`;
+}
+
 function inspiration() {
   const filter = view.filter || 'radar';
   const choices = tabs([['radar','热点雷达'],['benchmark','对标账号'],['topics','选题库']],filter,'data-filter');
@@ -253,10 +297,7 @@ function inspiration() {
     return head('灵感来源','从想法和素材里挑出下一篇。',btn('＋ 新建选题','new-topic','primary')) + choices + topics();
   }
   if (filter === 'benchmark') {
-    const items = newest(data.records.filter(item => item.kind === 'benchmark'));
-    return head('灵感来源','收藏擅长做 AI 内容的账号和代表作。',btn('＋ 添加对标','new-record','primary','data-kind="benchmark"')) + choices +
-      section('对标账号与代表作',items.map(item => row(item.title,[item.account,item.format,item.sourceName,item.notes].filter(Boolean).join(' · '),'edit-record',`data-id="${esc(item.id)}"`)).join('') ||
-        empty('收藏一条代表作，写下值得参考的开场、节奏或图文结构。'));
+    return head('灵感来源','勾选值得长期参考的创作者，保存他们的代表作和表达方式。',btn('＋ 添加对标','new-record','primary','data-kind="benchmark"')) + choices + benchmarkPanel();
   }
   return head('灵感来源','查看小红书 AI 周榜，收藏值得继续研究的话题和作品。') + choices + weeklyBoard();
 }
@@ -276,34 +317,25 @@ function topics() {
 }
 
 function noteTemplates() {
-  return `<div class="template-grid">${Object.entries(GRAPHIC_TEMPLATES).map(([key,item]) => `<article class="card template-note">
-    <button class="template-cover" data-action="preview-template" data-template="${key}" aria-label="翻看${esc(item.name)}样张">
-      <canvas width="1080" height="1440" data-note-sample="${key}" aria-hidden="true"></canvas><span class="template-count">${item.pages.length} 张</span>
+  return `<div class="template-grid">${Object.entries(NOTE_REFERENCES).map(([key,item]) => `<article class="card template-note">
+    <button class="template-cover" data-action="preview-template" data-id="${key}" aria-label="预览笔记：${esc(item.title)}">
+      <img src="${esc(item.cover)}" referrerpolicy="no-referrer" loading="lazy" alt="${esc(item.title)}的原笔记封面"><span class="template-count">${item.images} 张</span>
     </button>
-    <div class="template-caption"><h3>${esc(item.name)}</h3><p>${esc(item.desc)}</p>
-    ${btn('引用模板','quote-template','small',`data-template="${key}" aria-label="引用${esc(item.name)}模板"`)}</div>
+    <div class="template-caption"><h3><a href="${noteUrl(key)}" target="_blank" rel="noopener noreferrer">${esc(item.title)}</a></h3>
+      <p class="template-author">${esc(item.author)}</p>
+      <p>${esc(GRAPHIC_TEMPLATES[item.layout].name)} · ${esc(item.pattern)}</p>
+      ${btn('引用模板','quote-template','small',`data-id="${key}" aria-label="引用${esc(GRAPHIC_TEMPLATES[item.layout].name)}模板"`)}</div>
   </article>`).join('')}</div>`;
 }
 
-function paintNoteSample(canvas,key,index) {
-  const template = GRAPHIC_TEMPLATES[key];
-  const [title,body] = template.pages[index];
-  const covers = {thread:'我给 AI 的第一个问题',editorial:'我怎么留住一条灵感',evidence:'同一场会，两份摘要',poster:'写周报前，先回答两个问题'};
-  const sampleTitle = index === 0 ? covers[key] : title;
-  paintNote(canvas,{title:sampleTitle,body,layout:key},index,template.pages.length,null,true);
-}
-
-function previewTemplate(key,index = 0) {
-  const template = GRAPHIC_TEMPLATES[key];
-  if (!template) return;
-  const count = template.pages.length;
-  openDialog(template.name,`<figure class="template-preview"><canvas width="1080" height="1440" role="img" aria-label="${esc(template.pages[index].join('。'))}"></canvas></figure>
-    <div class="template-pager">${btn('上一张','preview-template','small',`data-template="${key}" data-index="${index-1}" ${index ? '' : 'disabled'}`)}<span>${index+1} / ${count}</span>
-    ${btn('下一张','preview-template','small',`data-template="${key}" data-index="${index+1}" ${index+1 < count ? '' : 'disabled'}`)}</div>
-    <div class="template-footer">${template.ref ? `<a href="${esc(template.ref)}" target="_blank" rel="noopener noreferrer">查看卡兹克的参考作品 ↗</a>` : '<span class="subtle">Amber Studio 样张</span>'}
-    ${btn('引用模板','quote-template','primary',`data-template="${key}"`)}</div>`);
-  paintNoteSample(dialog.querySelector('canvas'),key,index);
-  dialog.querySelector(`button[data-index="${index+1}"]:not(:disabled),button[data-index="${index-1}"]:not(:disabled)`)?.focus();
+function previewTemplate(key) {
+  const note = NOTE_REFERENCES[key];
+  if (!note) return;
+  openDialog(note.title,`<p class="subtle reference-info">${esc(note.author)} · ${note.images} 张</p>
+    <figure class="template-preview"><img src="${esc(note.cover)}" referrerpolicy="no-referrer" alt="${esc(note.title)}的原笔记封面"></figure>
+    <p class="reference-info">${esc(note.pattern)}</p>
+    <div class="template-footer"><a href="${noteUrl(key)}" target="_blank" rel="noopener noreferrer">打开小红书原笔记 ↗</a>
+    ${btn('引用模板','quote-template','primary',`data-id="${key}"`)}</div>`);
 }
 
 function production() {
@@ -312,7 +344,7 @@ function production() {
   const items = newest(data.projects.filter(item => item.format === chosenFormat));
   const templates = graphic ? `<section class="note-library"><h2>图文模板</h2>${noteTemplates()}</section>` : '';
   const action = btn(graphic ? '＋ 空白图文' : '＋ 新建口播','new-project','primary',`data-format="${chosenFormat}"`);
-  return head('内容生产',graphic ? '翻看笔记样张，引用版式做自己的图文。' : '先写口播，再拆分镜和整理原片。',
+  return head('内容生产',graphic ? '从真实笔记里选一个版式，引用到自己的图文。' : '先写口播，再拆分镜和整理原片。',
     btn('原始素材','open-assets','ghost') + btn('我的风格','open-style','ghost') + action) +
     tabs([['video','视频'],['graphic','图文']],graphic ? 'graphic' : 'video','data-filter') + templates +
     `<div class="production-list">${section(graphic ? '图文项目' : '口播项目',items.map(item => row(item.title,
@@ -501,7 +533,8 @@ function pieces(p) {
   return p[key] ||= [];
 }
 const layoutOptions = layout => `<option value="" ${layout ? '' : 'selected'}>经典文字卡</option>${Object.entries(GRAPHIC_TEMPLATES).map(([key,template]) => `<option value="${key}" ${key === layout ? 'selected' : ''}>${esc(template.name)}</option>`).join('')}`;
-const projectLayoutPicker = p => `<label class="field project-layout">整篇笔记版式<select id="graphic-layout">${layoutOptions(p.graphicTemplate)}</select></label>`;
+const projectLayoutPicker = p => `<label class="field project-layout">整篇笔记版式<select id="graphic-layout">${layoutOptions(p.graphicTemplate)}</select></label>${
+  NOTE_REFERENCES[p.templateReference] ? `<p class="reference-info"><a href="${noteUrl(p.templateReference)}" target="_blank" rel="noopener noreferrer">查看引用的原笔记 ↗</a></p>` : ''}`;
 
 function pieceForm(p,item = {}) {
   const video = p.format === '视频笔记';
@@ -663,8 +696,10 @@ function applySchedule(item, fields) {
 
 function newProjectForm(preset = {}) {
   const template = GRAPHIC_TEMPLATES[preset.template];
+  const reference = NOTE_REFERENCES[preset.reference];
   openDialog(template ? '引用模板 · '+template.name : preset.format === FORMATS[0] ? '新建口播项目' : '新建创作项目',
-    `<form data-form="new-project" data-template="${template ? esc(preset.template) : ''}">
+    `<form data-form="new-project" data-template="${template ? esc(preset.template) : ''}" data-reference="${reference ? esc(preset.reference) : ''}">
+    ${reference ? `<p class="subtle">参考笔记 · ${esc(reference.title)}</p>` : ''}
     ${editField('项目名称','title','','text','required maxlength="150"')}
     ${editField('要讲什么','premise','','textarea')}
     ${template ? `<input type="hidden" name="format" value="图文笔记">` : selectField('笔记类型','format',FORMATS,preset.format)}
@@ -687,7 +722,8 @@ function createProject(fields, topic) {
   const template = GRAPHIC_TEMPLATES[fields.template];
   if (template && item.format === FORMATS[1]) {
     item.graphicTemplate = fields.template;
-    item.pages = template.pages.map(([title],index) => ({id:id(),title:index === 0 ? fields.title.slice(0,60) : title,body:'',layout:fields.template,theme:'暖白'}));
+    if (NOTE_REFERENCES[fields.reference]) item.templateReference = fields.reference;
+    item.pages = template.pages.map((title,index) => ({id:id(),title:index === 0 ? fields.title.slice(0,60) : title,body:'',layout:fields.template,theme:'暖白'}));
   }
   applySchedule(item, topic || fields);
   if (topic) topic.projectId = item.id;
@@ -833,7 +869,7 @@ function markdown(p) {
   return `# ${p.title}\n\n小红书 · ${p.format} · ${p.status}\n\n${chunks.filter(([,value]) => value).map(([label,value]) => `## ${label}\n\n${value}`).join('\n\n')}\n`;
 }
 
-function paintNote(canvas,item,index,total,image,sample = false) {
+function paintNote(canvas,item,index,total,image) {
   const ctx = canvas.getContext('2d');
   const layout = item.layout;
   const dark = layout === 'poster' && index === 0;
@@ -865,21 +901,10 @@ function paintNote(canvas,item,index,total,image,sample = false) {
   }
 
   function media(y,height) {
-    if (image) {
-      const scale = Math.min(width/image.width,height/image.height);
-      const w = image.width*scale, h = image.height*scale;
-      rect(left,y,width,height,layout === 'evidence' ? '#eeebf4' : '#f6f1fc');
-      ctx.drawImage(image,left+(width-w)/2,y+(height-h)/2,w,h);
-    } else if (sample) {
-      rect(left,y,width,height,layout === 'evidence' ? '#e9e2f2' : '#f1e9fc');
-      const labels = layout === 'evidence' ? ['负责人','截止时间','下一步'] : ['原话','出处','我的观点'];
-      labels.forEach((label,i) => {
-        const x = left+38+i*285;
-        rect(x,y+height/2-54,257,108,'#ffffff');
-        rect(x,y+height/2-54,257,5,'#9970d6');
-        textBlock(label,y+height/2-18,35,660,'#462477',65,x+25,220);
-      });
-    }
+    const scale = Math.min(width/image.width,height/image.height);
+    const w = image.width*scale, h = image.height*scale;
+    rect(left,y,width,height,layout === 'evidence' ? '#eeebf4' : '#f6f1fc');
+    ctx.drawImage(image,left+(width-w)/2,y+(height-h)/2,w,h);
   }
 
   ctx.textBaseline = 'top';
@@ -902,14 +927,17 @@ function paintNote(canvas,item,index,total,image,sample = false) {
   }
 
   const titleSize = dark ? 104 : layout === 'thread' ? 68 : 72;
+  if (layout === 'evidence' && image && index === 0) {
+    media(y,495);
+    y += 535;
+  }
   y = textBlock(item.title,y,titleSize,780,ink,dark ? 670 : 310) + 45;
-  const showMedia = Boolean(image || (sample && (layout === 'evidence' || layout === 'editorial')));
-  if (layout === 'evidence' && showMedia) {
+  if (layout === 'evidence' && image && index !== 0) {
     const height = Math.min(520,1150-y);
     media(y,height);
     y += height+43;
   }
-  const beneath = showMedia && layout !== 'evidence';
+  const beneath = image && layout !== 'evidence';
   const bottom = 1282;
   y = textBlock(item.body,y,layout === 'thread' ? 51 : 44,470,dark ? muted : ink,bottom-y-(beneath ? 310 : 0));
   if (beneath) media(y+30,Math.min(360,bottom-y-30));
@@ -1153,8 +1181,10 @@ document.addEventListener('click', async event => {
         }
         break;
       case 'topic-project': if (topic && !topic.projectId) createProject({title:topic.title,premise:topic.angle,format:topic.format},topic); break;
-      case 'preview-template': previewTemplate(d.template,Number(d.index || 0)); break;
-      case 'quote-template': newProjectForm({template:d.template}); break;
+      case 'preview-template': previewTemplate(d.id); break;
+      case 'quote-template':
+        if (NOTE_REFERENCES[d.id]) newProjectForm({template:NOTE_REFERENCES[d.id].layout,reference:d.id});
+        break;
       case 'new-project': newProjectForm({expectedDate:d.day,projectKind:d.kind,format:d.format,template:d.template}); break;
       case 'edit-schedule': {
         const target = d.source === 'topic' ? topic : data.projects.find(record => record.id === d.id);
@@ -1273,6 +1303,18 @@ document.addEventListener('submit', async event => {
       if (!fields[field]) throw new Error('请填写名称或事项。');
     }
     switch (form.dataset.form) {
+      case 'benchmark-picks': {
+        const chosen = new Set(values.getAll('candidate'));
+        const saved = new Set(data.records.filter(item => item.kind === 'benchmark').map(item => item.candidateId));
+        const added = recommendedAccounts().filter(item => chosen.has(item.id) && !saved.has(item.id));
+        for (const item of added) {
+          data.records.push({id:id(),kind:'benchmark',candidateId:item.id,account:item.name,title:item.name,
+            url:item.example || item.profile || profileUrl(item.id),notes:item.reason,sourceName:'对标账号',time:Date.now()});
+        }
+        if (save()) alertUser(`已加入 ${added.length} 个对标账号`);
+        render();
+        return;
+      }
       case 'record': {
         const current = data.records.find(item => item.id === form.dataset.id);
         const {attachment, ...rest} = fields;
@@ -1307,7 +1349,7 @@ document.addEventListener('submit', async event => {
         applySchedule(target,fields);
         break;
       }
-      case 'new-project': createProject({...fields,template:form.dataset.template}); return;
+      case 'new-project': createProject({...fields,template:form.dataset.template,reference:form.dataset.reference}); return;
       case 'piece': {
         if (fields.outTime && Number(fields.outTime) <= Number(fields.inTime || 0)) throw new Error('原片终点必须晚于起点。');
         const collection = pieces(p);
@@ -1415,6 +1457,10 @@ document.addEventListener('input', event => {
 });
 document.addEventListener('change', event => {
   const el = event.target;
+  if (el.name === 'candidate' && el.form?.dataset.form === 'benchmark-picks') {
+    el.form.querySelector('[type="submit"]').disabled = !el.form.querySelector('[name="candidate"]:checked');
+    return;
+  }
   if (el.id === 'matrix-project') { view.id = el.value; render(); return; }
   if (el.id === 'review-platform') { view.reviewPlatform = el.value; render(); return; }
   if (el.id === 'graphic-layout') {
@@ -1444,3 +1490,4 @@ document.addEventListener('keydown', event => {
 });
 render();
 loadWeekly();
+loadBenchmarkGrowth();
