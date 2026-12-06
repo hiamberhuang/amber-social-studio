@@ -18,10 +18,25 @@ const INSPIRATION_SOURCES = ['来自我的关注', '对标账号', '读者留言
 const PLATFORMS = ['小红书', '抖音', 'B站', '公众号', 'LinkedIn', 'X', 'TikTok', 'Instagram'];
 const LANGUAGE = ['中文', '英文', '双语'];
 const GRAPHIC_TEMPLATES = {
-  opinion: {name:'观点拆解',desc:'结论先行，用事实和例子把观点讲透。',pages:['我的判断','为什么这么看','一个具体例子','读者带得走什么']},
-  tutorial: {name:'教程清单',desc:'先告诉读者能做什么，再给出可复现的步骤。',pages:['做完能得到什么','准备什么','操作步骤','检查清单']},
-  case: {name:'案例复盘',desc:'从真实问题出发，讲清怎么做、结果如何。',pages:['最初遇到的问题','采取了什么行动','看得见的结果','下次会怎么做']},
-  recap: {name:'热点速读',desc:'把复杂事件拆成读者关心的几个问题。',pages:['发生了什么','为什么值得关注','影响到谁','我怎么看']}
+  thread: {name:'推文体',desc:'署名、短段落、每页一个判断。',pages:[
+    ['一句话观点','每次打开 AI，我会先写下自己想要的交付物。\n\n同样是查资料，最后要的是参考链接，还是一份能直接改的稿？'],
+    ['展开一个例子','我把一个模糊的问题改成了这样的请求：给我三个能拍成视频的选题，每个都要有一个具体例子。'],
+    ['收尾','下次发出第一条提示词之前，试试先给最终文件起个名字。']
+  ]},
+  editorial: {name:'白底长文',desc:'白底黑字，用段落和横图展开一条观点。',pages:[
+    ['首段观点','把碎片攒成素材库，第一步是写清楚它为什么值得留。\n\n一条备忘里，我会放原话、出处，和我自己对这句话的理解。'],
+    ['正文与配图','回头写稿时，就能分清哪一句是我的，哪一句需要找回原始来源。\n\n把想留住的例子和画面放在这一页。']
+  ]},
+  evidence: {name:'截图实测',desc:'保留结果截图，用一句话说清读者该看哪里。',ref:'https://m.sohu.com/a/1072268698_121675819',pages:[
+    ['先看结果','用同一份会议记录做两版摘要。先比较有没有写清负责人、截止时间和下一步。'],
+    ['过程截图','这一页给出原始输入和关键步骤，读者可以照着自己的材料再试一遍。'],
+    ['保留一个判断','最值得检查的是它有没有把待确认的事项写成已经决定的事。']
+  ]},
+  poster: {name:'大字封面轮播',desc:'封面抛问题，内页按步骤展开。',ref:'https://m.sohu.com/a/1062621298_121675819',pages:[
+    ['封面大标题','给每周写周报的人一份开写清单。'],
+    ['第一步','先问谁会看。留给自己、同步给同事，和发给读者，要保留的信息各不相同。'],
+    ['下一步','再问读完以后要做什么。需要跟进的那一项，提前放到第一屏。']
+  ]}
 };
 
 const base = { records: [], topics: [], projects: [], files: [], style: {voice: '', visual: '', samples: ''} };
@@ -44,7 +59,7 @@ let dbPromise;
 let calendarMonth = '';
 let selectedDay = '';
 let weeklyFeed = null;
-let weeklyState = location.protocol === 'file:' ? 'empty' : 'loading';
+let weeklyState = 'loading';
 let mediaPreviewUrl = '';
 
 const esc = (value = '') => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
@@ -106,6 +121,7 @@ function render() {
   ).join('');
   const pages = {home, inspiration, production, matrix, review, assets, projects, style, editor};
   content.innerHTML = (storageError ? `<p class="note" role="alert">${esc(storageError)}</p>` : '') + pages[view.page]();
+  content.querySelectorAll('[data-note-sample]').forEach(canvas => paintNoteSample(canvas,canvas.dataset.noteSample,0));
 }
 
 function todayKey() {
@@ -208,7 +224,7 @@ const WEEKLY_GROUPS = [['topics','AI 热点话题'],['images','AI 热点图文']
 function weeklyBoard() {
   const summary = weeklyFeed
     ? [weeklyFeed.start + ' 至 ' + weeklyFeed.end, weeklyFeed.method].filter(Boolean).join(' · ')
-    : weeklyState === 'loading' ? '正在读取周榜…' : weeklyState === 'error' ? '周榜读取失败，请稍后刷新。' : '等待首期数据。';
+    : weeklyState === 'loading' ? '正在读取周榜…' : weeklyState === 'error' ? '周榜读取失败，请稍后刷新。' : '首期采样尚未取得可核验的榜单数据。';
   return `<p class="weekly-period subtle" role="status">${esc(summary)}</p><div class="weekly-grid">${WEEKLY_GROUPS.map(([key,label]) => {
     const items = weeklyFeed?.[key] || [];
     return section(label,items.map((item,index) => {
@@ -220,9 +236,9 @@ function weeklyBoard() {
 }
 
 async function loadWeekly() {
-  if (location.protocol === 'file:') return;
+  const url = location.protocol === 'file:' ? 'https://hiamberhuang.github.io/amber-social-studio/weekly-ai.json' : './weekly-ai.json';
   try {
-    const response = await fetch('./weekly-ai.json',{cache:'no-cache'});
+    const response = await fetch(url,{cache:'no-cache',credentials:'omit'});
     if (!response.ok) throw new Error('周榜无法读取');
     const candidate = await response.json();
     if (candidate.status === 'ready' && WEEKLY_GROUPS.every(([k]) => Array.isArray(candidate[k]))) {
@@ -277,17 +293,44 @@ function topics() {
       btn(item.projectId ? '打开项目' : '制作笔记',item.projectId ? 'open-project' : 'topic-project','small',`data-id="${esc(item.projectId || item.id)}"`))).join('') || empty('还没有选题。'));
 }
 
+function noteTemplates() {
+  return `<div class="template-grid">${Object.entries(GRAPHIC_TEMPLATES).map(([key,item]) => `<article class="card template-note">
+    <button class="template-cover" data-action="preview-template" data-template="${key}" aria-label="翻看${esc(item.name)}样张">
+      <canvas width="1080" height="1440" data-note-sample="${key}" aria-hidden="true"></canvas><span class="template-count">${item.pages.length} 张</span>
+    </button>
+    <div class="template-caption"><h3>${esc(item.name)}</h3><p>${esc(item.desc)}</p>
+    ${btn('引用模板','quote-template','small',`data-template="${key}" aria-label="引用${esc(item.name)}模板"`)}</div>
+  </article>`).join('')}</div>`;
+}
+
+function paintNoteSample(canvas,key,index) {
+  const template = GRAPHIC_TEMPLATES[key];
+  const [title,body] = template.pages[index];
+  const covers = {thread:'我给 AI 的第一个问题',editorial:'我怎么留住一条灵感',evidence:'同一场会，两份摘要',poster:'写周报前，先回答两个问题'};
+  const sampleTitle = index === 0 ? covers[key] : title;
+  paintNote(canvas,{title:sampleTitle,body,layout:key},index,template.pages.length,null,true);
+}
+
+function previewTemplate(key,index = 0) {
+  const template = GRAPHIC_TEMPLATES[key];
+  if (!template) return;
+  const count = template.pages.length;
+  openDialog(template.name,`<figure class="template-preview"><canvas width="1080" height="1440" role="img" aria-label="${esc(template.pages[index].join('。'))}"></canvas></figure>
+    <div class="template-pager">${btn('上一张','preview-template','small',`data-template="${key}" data-index="${index-1}" ${index ? '' : 'disabled'}`)}<span>${index+1} / ${count}</span>
+    ${btn('下一张','preview-template','small',`data-template="${key}" data-index="${index+1}" ${index+1 < count ? '' : 'disabled'}`)}</div>
+    <div class="template-footer">${template.ref ? `<a href="${esc(template.ref)}" target="_blank" rel="noopener noreferrer">查看卡兹克的参考作品 ↗</a>` : '<span class="subtle">Amber Studio 样张</span>'}
+    ${btn('引用模板','quote-template','primary',`data-template="${key}"`)}</div>`);
+  paintNoteSample(dialog.querySelector('canvas'),key,index);
+  dialog.querySelector(`button[data-index="${index+1}"]:not(:disabled),button[data-index="${index-1}"]:not(:disabled)`)?.focus();
+}
+
 function production() {
   const graphic = view.filter === 'graphic';
   const chosenFormat = graphic ? FORMATS[1] : FORMATS[0];
   const items = newest(data.projects.filter(item => item.format === chosenFormat));
-  const templates = graphic ? `<div class="template-grid">${Object.entries(GRAPHIC_TEMPLATES).map(([key,item]) => `<section class="card card-pad template-option">
-    <h2>${esc(item.name)}</h2><p>${esc(item.desc)}</p>
-    <div class="template-outline">${item.pages.map(page => badge(page,true)).join('')}</div>
-    ${btn('使用模板','new-project','small',`data-template="${key}" aria-label="使用模板：${esc(item.name)}"`)}
-  </section>`).join('')}</div>` : '';
+  const templates = graphic ? `<section class="note-library"><h2>图文模板</h2>${noteTemplates()}</section>` : '';
   const action = btn(graphic ? '＋ 空白图文' : '＋ 新建口播','new-project','primary',`data-format="${chosenFormat}"`);
-  return head('内容生产',graphic ? '选一个模板，整理逐页文案和画面。' : '先写口播，再拆分镜和整理原片。',
+  return head('内容生产',graphic ? '翻看笔记样张，引用版式做自己的图文。' : '先写口播，再拆分镜和整理原片。',
     btn('原始素材','open-assets','ghost') + btn('我的风格','open-style','ghost') + action) +
     tabs([['video','视频'],['graphic','图文']],graphic ? 'graphic' : 'video','data-filter') + templates +
     `<div class="production-list">${section(graphic ? '图文项目' : '口播项目',items.map(item => row(item.title,
@@ -454,12 +497,12 @@ function productionPane(p) {
     const detail = video ? [item.timing,item.visual,item.narration].filter(Boolean).join(' · ') : item.body;
     return `<div class="row story-row"><div class="row-main"><button class="row-link" data-action="edit-piece" ${idAttr}>${index+1}. ${esc(item.title)}</button><small>${esc(detail)}</small></div><div class="actions">
       ${index ? move('上移',-1) : ''}${index<collection.length-1 ? move('下移',1) : ''}
-      ${video ? (item.fileId ? btn('预览片段','preview-piece','small',idAttr) : '') : btn('PNG','page-png','small',idAttr)}</div></div>`;
+      ${video ? (item.fileId ? btn('预览片段','preview-piece','small',idAttr) : '') : btn('预览','preview-page','small',idAttr)+btn('PNG','page-png','small',idAttr)}</div></div>`;
   }).join('');
   const filesList = files.map(file => row(file.name, [fileSize(file.size),p.finalVideoId===file.id ? '成片' : ''].filter(Boolean).join(' · '),'file-download',
     `data-id="${esc(file.id)}"`, isVideoFile(file) ? `<div class="actions">${btn('预览','preview-file','small',`data-id="${file.id}"`)}${p.finalVideoId === file.id ? '' : btn('设为成片','set-final','small',`data-id="${file.id}"`)}</div>` : '')).join('');
   return `<div class="editor-grid"><div class="stack">
-    ${section(video ? '视频分镜' : '图文分页',rows || empty(video ? '添加镜头，填写画面、口播和选用的素材。' : '添加封面或内页，调整顺序后逐页导出。'),btn('＋ 添加'+label,'add-piece','small'))}
+    ${section(video ? '视频分镜' : '图文分页',(!video ? projectLayoutPicker(p) : '') + (rows || empty(video ? '添加镜头，填写画面、口播和选用的素材。' : '添加封面或内页，调整顺序后逐页导出。')),btn('＋ 添加'+label,'add-piece','small'))}
     ${p.story || video ? section(video ? '分镜总纲' : '排版笔记',`<form>
       ${editField(video ? '时间、画面与字幕' : '版式与素材要求','story',p.story,'textarea',auto('story'))}
       <p class="subtle" data-save-status>自动保存到本机</p></form>`,video && p.story && !collection.length ? btn('拆成分镜','split-shots','small') : '') : ''}
@@ -475,9 +518,13 @@ function pieces(p) {
   const key = p.format === '视频笔记' ? 'shots' : 'pages';
   return p[key] ||= [];
 }
+const layoutOptions = layout => `<option value="" ${layout ? '' : 'selected'}>经典文字卡</option>${Object.entries(GRAPHIC_TEMPLATES).map(([key,template]) => `<option value="${key}" ${key === layout ? 'selected' : ''}>${esc(template.name)}</option>`).join('')}`;
+const projectLayoutPicker = p => `<label class="field project-layout">整篇笔记版式<select id="graphic-layout">${layoutOptions(p.graphicTemplate)}</select></label>`;
+
 function pieceForm(p,item = {}) {
   const video = p.format === '视频笔记';
   const files = data.files.filter(file => p.fileIds.includes(file.id) && isVideoFile(file));
+  const images = data.files.filter(file => p.fileIds.includes(file.id) && file.type?.startsWith('image/'));
   openDialog((item.id ? '编辑' : '添加')+(video ? '镜头' : '页面'),`<form data-form="piece" data-id="${esc(item.id)}">
     ${editField(video ? '镜头名称' : '页面标题','title',item.title,'text','required maxlength="60"')}
     ${video ? `${editField('成片时间段','timing',item.timing,'text','placeholder="例如 0–7 秒"')}
@@ -485,7 +532,11 @@ function pieceForm(p,item = {}) {
     ${editField('口播或字幕','narration',item.narration,'textarea')}
     <label class="field">使用的视频素材<select name="fileId"><option value="">待选择</option>${files.map(file => `<option value="${file.id}" ${item.fileId === file.id ? 'selected' : ''}>${esc(file.name)}</option>`).join('')}</select></label>
     <div class="columns">${editField('原片起点（秒）','inTime',item.inTime,'number','min="0" step="0.1"')}${editField('原片终点（秒）','outTime',item.outTime,'number','min="0" step="0.1"')}</div>`
-    : `${editField('页面正文','body',item.body,'textarea','maxlength="260"')}${selectField('版式','theme',['暖白','深紫'],item.theme)}`}
+    : `${editField('页面正文','body',item.body,'textarea','maxlength="260"')}
+    <div class="columns"><label class="field">页面版式<select name="layout">${layoutOptions(item.layout ?? p.graphicTemplate)}</select></label>
+    ${selectField('经典文字卡配色','theme',['暖白','深紫'],item.theme)}</div>
+    <label class="field">图片或截图<select name="imageId"><option value="">无配图</option>${images.map(file => `<option value="${esc(file.id)}" ${item.imageId === file.id ? 'selected' : ''}>${esc(file.name)}</option>`).join('')}</select></label>
+    <label class="field">上传配图<input type="file" name="imageUpload" accept="image/png,image/jpeg,image/webp,image/gif"></label>`}
     ${actions('保存',item.id ? btn('移除','remove-piece','danger small',`data-id="${esc(item.id)}"`) : '')}</form>`);
 }
 
@@ -578,7 +629,7 @@ function applySchedule(item, fields) {
 
 function newProjectForm(preset = {}) {
   const template = GRAPHIC_TEMPLATES[preset.template];
-  openDialog(template ? '使用模板：'+template.name : preset.format === FORMATS[0] ? '新建口播项目' : '新建创作项目',
+  openDialog(template ? '引用模板 · '+template.name : preset.format === FORMATS[0] ? '新建口播项目' : '新建创作项目',
     `<form data-form="new-project" data-template="${template ? esc(preset.template) : ''}">
     ${editField('项目名称','title','','text','required maxlength="150"')}
     ${editField('要讲什么','premise','','textarea')}
@@ -596,7 +647,8 @@ function createProject(fields, topic) {
   };
   const template = GRAPHIC_TEMPLATES[fields.template];
   if (template && item.format === FORMATS[1]) {
-    item.pages = template.pages.map((title,index) => ({id:id(),title,body:'',theme:index ? '暖白' : '深紫'}));
+    item.graphicTemplate = fields.template;
+    item.pages = template.pages.map(([title],index) => ({id:id(),title:index === 0 ? fields.title.slice(0,60) : title,body:'',layout:fields.template,theme:'暖白'}));
   }
   applySchedule(item, topic || fields);
   if (topic) topic.projectId = item.id;
@@ -741,9 +793,92 @@ function markdown(p) {
   return `# ${p.title}\n\n小红书 · ${p.format} · ${p.status}\n\n${chunks.filter(([,value]) => value).map(([label,value]) => `## ${label}\n\n${value}`).join('\n\n')}\n`;
 }
 
-function pageImage(item) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1080; canvas.height = 1440;
+function paintNote(canvas,item,index,total,image,sample = false) {
+  const ctx = canvas.getContext('2d');
+  const layout = item.layout;
+  const dark = layout === 'poster' && index === 0;
+  const accent = dark ? '#dccafb' : '#5b21b6';
+  const ink = dark ? '#ffffff' : '#1f1730';
+  const muted = dark ? '#ede5fb' : '#5e556d';
+  const font = '-apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+  const left = 88;
+  const width = 904;
+  const rect = (x,y,w,h,color) => { ctx.fillStyle = color; ctx.fillRect(x,y,w,h); };
+  function textBlock(value,y,size,weight,color,maxHeight = 900,x = left,span = width) {
+    let lines;
+    do {
+      ctx.font = `${weight} ${size}px ${font}`;
+      lines = [''];
+      for (const char of value || '') {
+        const line = lines.length - 1;
+        if (char === '\n') lines.push('');
+        else if (lines[line] && ctx.measureText(lines[line] + char).width > span) lines.push(char);
+        else lines[line] += char;
+      }
+      if (lines.length * size * 1.4 <= maxHeight) break;
+      size -= 2;
+    } while (size >= 18);
+    if (size < 18) throw new Error('这页文字太密，请分成两张再导出。');
+    ctx.fillStyle = color;
+    lines.forEach((line,i) => ctx.fillText(line,x,y+i*size*1.4));
+    return y + lines.length * size * 1.4;
+  }
+
+  function media(y,height) {
+    if (image) {
+      const scale = Math.min(width/image.width,height/image.height);
+      const w = image.width*scale, h = image.height*scale;
+      rect(left,y,width,height,layout === 'evidence' ? '#eeebf4' : '#f6f1fc');
+      ctx.drawImage(image,left+(width-w)/2,y+(height-h)/2,w,h);
+    } else if (sample) {
+      rect(left,y,width,height,layout === 'evidence' ? '#e9e2f2' : '#f1e9fc');
+      const labels = layout === 'evidence' ? ['负责人','截止时间','下一步'] : ['原话','出处','我的观点'];
+      labels.forEach((label,i) => {
+        const x = left+38+i*285;
+        rect(x,y+height/2-54,257,108,'#ffffff');
+        rect(x,y+height/2-54,257,5,'#9970d6');
+        textBlock(label,y+height/2-18,35,660,'#462477',65,x+25,220);
+      });
+    }
+  }
+
+  ctx.textBaseline = 'top';
+  rect(0,0,1080,1440,dark ? '#492381' : layout === 'thread' ? '#ffffff' : '#fdfcfb');
+  let y = 142;
+  if (layout === 'thread') {
+    ctx.fillStyle = '#efe7fb';
+    ctx.beginPath(); ctx.arc(139,160,49,0,Math.PI*2); ctx.fill();
+    textBlock('A',137,43,750,'#5b21b6',90,123,65);
+    textBlock('Amber',111,39,740,ink,80,218,570);
+    textBlock('创作笔记',164,28,500,muted,64,218,570);
+    rect(left,246,width,2,'#e7e0ed');
+    y = 307;
+  } else if (layout === 'poster') {
+    rect(left,125,113,9,accent);
+    y = dark ? 289 : 225;
+  } else if (layout === 'editorial') {
+    rect(left,117,width,3,'#d6c6ea');
+    y = 177;
+  }
+
+  const titleSize = dark ? 104 : layout === 'thread' ? 68 : 72;
+  y = textBlock(item.title,y,titleSize,780,ink,dark ? 670 : 310) + 45;
+  const showMedia = Boolean(image || (sample && (layout === 'evidence' || layout === 'editorial')));
+  if (layout === 'evidence' && showMedia) {
+    const height = Math.min(520,1150-y);
+    media(y,height);
+    y += height+43;
+  }
+  const beneath = showMedia && layout !== 'evidence';
+  const bottom = 1282;
+  y = textBlock(item.body,y,layout === 'thread' ? 51 : 44,470,dark ? muted : ink,bottom-y-(beneath ? 310 : 0));
+  if (beneath) media(y+30,Math.min(360,bottom-y-30));
+  rect(left,1331,width,2,dark ? '#ffffff52' : '#e7deed');
+  textBlock('Amber Studio',1360,26,650,muted,62);
+  textBlock(`${index+1} / ${total}`,1360,26,650,muted,62,925,67);
+}
+
+function renderClassicPage(canvas,item) {
   const ctx = canvas.getContext('2d');
   const dark = item.theme === '深紫';
   ctx.fillStyle = dark ? '#5b21b6' : '#faf9f7';
@@ -775,6 +910,28 @@ function pageImage(item) {
   }
   if (lines.length*size*1.52 > 1280-titleBottom) throw new Error('这一页的换行过多，请拆成两页后导出。');
   lines.forEach((line,i) => ctx.fillText(line,88,titleBottom+20+i*size*1.52));
+}
+
+async function drawProjectPage(canvas,p,item) {
+  let image;
+  try {
+    if (item.imageId) {
+      const blob = await fileTransaction('readonly',store => store.get(item.imageId));
+      if (!blob) throw new Error('当前浏览器缺少这张配图，请重新上传。');
+      image = await createImageBitmap(blob);
+    }
+    if (GRAPHIC_TEMPLATES[item.layout] || image) {
+      const index = p.pages.findIndex(page => page.id === item.id);
+      const layout = GRAPHIC_TEMPLATES[item.layout] ? item.layout : 'editorial';
+      paintNote(canvas,{...item,layout},index,p.pages.length,image);
+    } else renderClassicPage(canvas,item);
+  } finally { image?.close(); }
+}
+
+async function pageImage(p,item) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1080; canvas.height = 1440;
+  await drawProjectPage(canvas,p,item);
   return new Promise((resolve,reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('图文页生成失败。')),'image/png'));
 }
 
@@ -828,7 +985,7 @@ async function exportProject(p) {
   if (p.cover.trim()) entries.push({name:'封面.png',blob:await coverImage(p)});
   if (p.format === '图文笔记') {
     for (const [index,item] of (p.pages || []).entries()) {
-      entries.push({name:`图文/${String(index+1).padStart(2,'0')}-${validName(item.title)}.png`,blob:await pageImage(item)});
+      entries.push({name:`图文/${String(index+1).padStart(2,'0')}-${validName(item.title)}.png`,blob:await pageImage(p,item)});
     }
   }
   for (const [index, file] of attachments.entries()) {
@@ -859,7 +1016,7 @@ async function exportMatrix(p,platforms) {
   if (p.cover) shared.push({name:'共用素材/封面.png',blob:await coverImage(p)});
   if (drafts.some(draft => draft.format === FORMATS[1])) {
     for (const [index,page] of (p.pages || []).entries()) {
-      shared.push({name:'共用素材/图文/'+String(index+1).padStart(2,'0')+'-'+validName(page.title)+'.png',blob:await pageImage(page)});
+      shared.push({name:'共用素材/图文/'+String(index+1).padStart(2,'0')+'-'+validName(page.title)+'.png',blob:await pageImage(p,page)});
     }
   }
   if (drafts.some(draft => draft.format === FORMATS[0])) {
@@ -943,6 +1100,8 @@ document.addEventListener('click', async event => {
         }
         break;
       case 'topic-project': if (topic && !topic.projectId) createProject({title:topic.title,premise:topic.angle,format:topic.format},topic); break;
+      case 'preview-template': previewTemplate(d.template,Number(d.index || 0)); break;
+      case 'quote-template': newProjectForm({template:d.template}); break;
       case 'new-project': newProjectForm({expectedDate:d.day,projectKind:d.kind,format:d.format,template:d.template}); break;
       case 'edit-schedule': {
         const target = d.source === 'topic' ? topic : data.projects.find(record => record.id === d.id);
@@ -994,9 +1153,15 @@ document.addEventListener('click', async event => {
         break;
       }
       case 'set-final': p.finalVideoId = d.id; save(); render(); break;
+      case 'preview-page': {
+        const page = p.pages.find(item => item.id === d.id);
+        openDialog(page.title,`<figure class="template-preview"><canvas width="1080" height="1440" role="img" aria-label="${esc([page.title,page.body].filter(Boolean).join('。'))}"></canvas></figure>`);
+        await drawProjectPage(dialog.querySelector('canvas'),p,page);
+        break;
+      }
       case 'page-png': {
         const item = pieces(p).find(item => item.id === d.id);
-        download(await pageImage(item),validName(item.title)+'.png');
+        download(await pageImage(p,item),validName(item.title)+'.png');
         alertUser('图文页已下载');
         break;
       }
@@ -1088,7 +1253,15 @@ document.addEventListener('submit', async event => {
         if (fields.outTime && Number(fields.outTime) <= Number(fields.inTime || 0)) throw new Error('原片终点必须晚于起点。');
         const collection = pieces(p);
         const current = collection.find(item => item.id === form.dataset.id);
-        if (current) Object.assign(current,fields); else collection.push({...fields,id:id()});
+        const {imageUpload, ...piece} = fields;
+        if (imageUpload?.size) {
+          if (!['image/png','image/jpeg','image/webp','image/gif'].includes(imageUpload.type)) throw new Error('请选择 PNG、JPEG、WebP 或 GIF 图片。');
+          const image = await createImageBitmap(imageUpload);
+          image.close();
+          piece.imageId = await storeFile(imageUpload);
+          p.fileIds.push(piece.imageId);
+        }
+        if (current) Object.assign(current,piece); else collection.push({...piece,id:id()});
         break;
       }
       case 'variant': {
@@ -1185,6 +1358,13 @@ document.addEventListener('change', event => {
   const el = event.target;
   if (el.id === 'matrix-project') { view.id = el.value; render(); return; }
   if (el.id === 'review-platform') { view.reviewPlatform = el.value; render(); return; }
+  if (el.id === 'graphic-layout') {
+    const p = project();
+    p.graphicTemplate = el.value;
+    for (const page of p.pages || []) page.layout = el.value;
+    if (save()) alertUser('笔记版式已应用');
+    return;
+  }
   if (el.hasAttribute('data-check')) {
     project().checks[Number(el.dataset.check)].done = el.checked;
     save();
