@@ -340,8 +340,8 @@ function assets() {
 function topics() {
   const list = format => newest(data.topics.filter(item => (item.format || FORMATS[0]) === format)).map(item => {
     const video = format === FORMATS[0];
-    const next = item.projectId ? btn('打开项目','open-project','small',`data-id="${esc(item.projectId)}" data-tab="${video ? 'production' : 'draft'}"`) :
-      btn(video ? '优化口播脚本' : '开始写图文','topic-project','small',`data-id="${esc(item.id)}"`);
+    const next = item.projectId ? btn('打开项目','open-project','small',`data-id="${esc(item.projectId)}" data-tab="draft"`) :
+      btn(video ? '开始做视频' : '开始写图文','topic-project','small',`data-id="${esc(item.id)}"`);
     return `<div class="row topic-row"><div class="row-main"><button class="row-link" data-action="edit-topic" data-id="${esc(item.id)}">${esc(item.title || '未命名选题')}</button>
       <small class="clamp">${esc(item.rawIdea || item.angle || '')}</small></div>${next}</div>`;
   }).join('');
@@ -374,39 +374,67 @@ function segmentsToShots(rows) {
   return rows.map((item,index) => ({id:id(),title:'第 '+(index+1)+' 段',narration:item.narration || '',visual:item.visual || '',timing:item.timing || ''}));
 }
 
-function parseScriptTable(text) {
-  const source = String(text || '').trim();
-  if (!source) return [];
-  if (/^[\[{]/.test(source)) {
-    try {
-      const parsed = JSON.parse(source);
-      const list = Array.isArray(parsed) ? parsed : parsed.rows || parsed.shots || [];
-      return list.map(item => ({narration:String(item.narration ?? item['口播'] ?? '').trim(),visual:String(item.visual ?? item['画面'] ?? '').trim(),
-        timing:String(item.timing ?? item['时长'] ?? item['时间'] ?? '').trim()})).filter(item => item.narration || item.visual);
-    } catch { /* fall through to the table reader */ }
-  }
-  const lines = source.split('\n').map(line => line.trim()).filter(line => line.includes('|') || line.includes('\t'));
-  const cells = line => line.includes('|') ? line.replace(/^\||\|$/g,'').split('|').map(cell => cell.trim()) : line.split('\t').map(cell => cell.trim());
-  const table = lines.map(cells).filter(row => !row.every(cell => /^:?-{2,}:?$/.test(cell) || !cell));
-  if (!table.length) return [];
-  const find = (row,pattern) => row.findIndex(cell => pattern.test(cell));
-  let narration = find(table[0],/口播|台词|文案|脚本|字幕/), visual = find(table[0],/画面|镜头|视觉/), timing = find(table[0],/时长|时间|秒/);
-  const hasHeader = narration >= 0 || visual >= 0;
-  if (!hasHeader) { const offset = /^\d+$/.test(table[0][0]) ? 1 : 0; narration = offset; visual = offset+1; timing = offset+2; }
-  return table.slice(hasHeader ? 1 : 0).map(row => ({narration:row[narration] || '',visual:visual >= 0 ? row[visual] || '' : '',timing:timing >= 0 ? row[timing] || '' : ''}))
-    .map(item => ({...item,narration:item.narration.replace(/<br\s*\/?>/gi,'\n'),visual:item.visual.replace(/<br\s*\/?>/gi,'\n')})).filter(item => item.narration || item.visual);
+const EXPERTS = {xhs:['小红书版','GrowX · 小红书爆款专家'],douyin:['抖音版','豆包工作 · 抖音爆款专家']};
+function polishRows(text) {
+  const body = (String(text).split('【口播脚本】')[1] || String(text)).split(/\n\s*【/)[0];
+  const rows = [];
+  let timing = '';
+  body.split(/\n+/).map(line => line.trim()).filter(Boolean).forEach(line => {
+    const mark = line.match(/^[（(]\s*([\d.]+\s*[–—\-~～]\s*[\d.]+)\s*秒?\s*[）)]$/);
+    if (mark) { timing = mark[1].replace(/\s/g,''); return; }
+    if (timing || !rows.length) rows.push({narration:line,visual:'',timing:timing ? timing+' 秒' : ''});
+    else rows.at(-1).narration += '\n'+line;
+    timing = '';
+  });
+  return rows;
 }
-
-function scriptPrompt(p) {
-  return ['把下面这段口述整理成小红书视频的口播脚本。','要求：保留我的观点和说话方式，删掉重复和口头语；每段只讲一个意思；开头三秒要有钩子。',
-    '只输出一个表格，三列：口播｜画面｜时长（秒）。画面写清楚这一段配什么：出镜口播、录屏、截图、实拍或字幕卡。','',
-    '标题：'+p.title,'','口述原文：',p.script || pieces(p).map(item => item.narration).filter(Boolean).join('\n')].join('\n');
+function polishCard(p,key) {
+  const result = p.polish?.[key] || {};
+  const [name,source] = EXPERTS[key];
+  const chosen = p.polish?.chosen === key;
+  const body = result.status === 'done' ? `<pre class="script-text">${esc(result.text)}</pre>` :
+    result.status === 'error' ? `<p class="note" role="alert">${esc(result.note || '这一版没有跑成功。')}</p>` :
+    result.status ? `<p class="subtle polish-wait">${esc(result.note || '已发给'+source.split(' · ')[0]+'，正在等它返回…')}</p>` :
+    `<p class="subtle">点「脚本润色」后，${esc(source.split(' · ')[1])}给的脚本会出现在这里。</p>`;
+  return `<section class="card card-pad polish-card"><div class="polish-head"><div><h3>${name}${chosen ? ' <span class="badge">已选用</span>' : ''}</h3><p class="subtle">${esc(source)}</p></div>
+    ${result.status === 'done' ? `<div class="actions">${btn('复制','copy-polish','small',`data-id="${key}"`)}${btn(chosen ? '重新生成分镜' : '用这版做分镜','use-polish','primary small',`data-id="${key}"`)}</div>` : ''}</div>${body}</section>`;
+}
+function polishPane(p) {
+  const running = ['xhs','douyin'].some(key => ['pending','waiting'].includes(p.polish?.[key]?.status));
+  if (running) watchPolish(p.id);
+  return `<div class="polish-bar"><p class="subtle">原始语料会分别发给两个平台的爆款专家，各返回一版脚本；选一版进入分镜。</p>
+    ${btn(running ? '润色中…' : p.polish ? '重新润色' : '脚本润色','polish-script','primary',running ? 'disabled' : '')}</div>
+    <div class="polish-grid">${polishCard(p,'xhs')}${polishCard(p,'douyin')}</div>`;
+}
+let polishTimer = 0;
+function watchPolish(projectId) {
+  clearTimeout(polishTimer);
+  polishTimer = setTimeout(async () => {
+    const target = data.projects.find(entry => entry.id === projectId);
+    if (!target?.polish?.jobId) return;
+    let changed = false;
+    try {
+      const response = await fetch(BRIDGE_URL+'/jobs/'+target.polish.jobId);
+      const job = response.ok ? await response.json() : null;
+      for (const key of ['xhs','douyin']) {
+        const next = job?.results?.[key];
+        if (!next || JSON.stringify(next) === JSON.stringify(target.polish[key])) continue;
+        target.polish[key] = {status:String(next.status || 'pending'),text:String(next.text || ''),note:String(next.note || ''),
+          rows:Array.isArray(next.rows) ? next.rows.map(row => ({narration:String(row.narration || ''),visual:String(row.visual || ''),timing:String(row.timing || '')})) : []};
+        changed = true;
+      }
+    } catch { /* bridge offline: keep waiting */ }
+    if (changed) save();
+    const onPane = view.page === 'editor' && view.id === projectId && view.tab === 'polish';
+    if (changed && onPane) render();
+    else if (onPane && ['xhs','douyin'].some(key => ['pending','waiting'].includes(target.polish[key]?.status))) watchPolish(projectId);
+  }, 5000);
 }
 
 function scriptTable(p) {
   const shots = p.shots || [];
-  if (!shots.length) return empty(p.script?.trim() ? '原始语料还没有拆段。' : '先在「原始语料」里写下或口述内容。',p.script?.trim() ? btn('按原始语料拆段','split-script','small') : '');
-  return `<div class="table-scroll"><table class="script-table"><thead><tr><th scope="col">#</th><th scope="col">口播</th><th scope="col">画面</th><th scope="col">时长</th><th scope="col"></th></tr></thead><tbody>
+  if (!shots.length) return empty(p.script?.trim() ? '先在「脚本优化」里选一版脚本，分镜会生成在这里。' : '先在「原始语料」里写下或口述内容。',p.script?.trim() ? btn('不润色，直接按原始语料拆段','split-script','small') : '');
+  return `<div class="table-scroll"><table class="script-table"><thead><tr><th scope="col">镜号</th><th scope="col">口播脚本</th><th scope="col">画面</th><th scope="col">时长</th><th scope="col"></th></tr></thead><tbody>
     ${shots.map((item,index) => {
       const idAttr = `data-id="${esc(item.id)}"`;
       return `<tr><td class="index">${index+1}</td><td>${esc(item.narration) || '<span class="subtle">待写口播</span>'}</td>
@@ -593,10 +621,14 @@ function style() {
 function editor() {
   const p = project();
   if (!p) return empty('找不到这个项目。', btn('返回内容生产','open-production'));
-  const pane = {draft: draftPane, production: productionPane, detail: detailPane, variants: variantsPane};
+  const video = p.format === '视频笔记';
+  const steps = video ? [['draft','① 原始语料'],['polish','② 脚本优化'],['production','③ 分镜脚本'],['record','④ 录制视频'],['edit','⑤ 剪辑包装'],['detail','⑥ 发布']] :
+    [['draft','文案与大纲'],['production','图文分页'],['variants','平台版本']];
+  const pane = {draft: draftPane, polish: polishPane, production: productionPane, record: recordPane, edit: editPane, detail: detailPane, variants: variantsPane};
+  if (!steps.some(([key]) => key === view.tab)) view.tab = 'draft';
   return head(p.title, '小红书 · ' + p.format + '　/　' + p.status,
     btn('返回内容生产','open-production','ghost') + btn('编辑排期','edit-schedule','', `data-id="${esc(p.id)}" data-source="project"`) + btn('导出制作包','export','primary')) +
-    tabs([['draft',p.format === '视频笔记' ? '原始语料' : '文案与大纲'],['production',p.format === '视频笔记' ? '口播与画面' : '图文分页'],...(p.format === '视频笔记' ? [['detail','文案与封面']] : []),['variants','平台版本']],view.tab,'data-editor-tab') +
+    tabs(steps,view.tab,'data-editor-tab') +
     pane[view.tab](p);
 }
 
@@ -604,7 +636,8 @@ const auto = name => `data-project="${name}"`;
 function draftPane(p) {
   if (p.format === '视频笔记') return `<section class="card card-pad raw-pane"><form>
     <textarea name="script" aria-label="原始语料" ${auto('script')} class="raw-input" placeholder="口述或粘贴的原话放这里。">${esc(p.script)}</textarea>
-    <p class="subtle" data-save-status>自动保存到本机</p></form></section>`;
+    <p class="subtle" data-save-status>自动保存到本机</p></form>
+    <div class="actions step-next">${btn('下一步：脚本润色','polish-script','primary')}</div></section>`;
   return detailPane(p);
 }
 
@@ -624,19 +657,41 @@ function detailPane(p) {
       ${editField('发布标题','postTitle',p.postTitle,'text',auto('postTitle'))}
       ${editField('笔记正文','caption',p.caption,'textarea',auto('caption')+' class="tall"')}
     </form>`,btn('复制正文','copy-caption','small'))}</div>
-    <div class="stack">${section('制作清单',checklist(p),btn('添加事项','new-check','small'))}
-    ${section('封面',`<div class="preview cover"><strong data-preview="cover">${esc(p.cover || '封面主标题')}</strong><p data-preview="coverSub">${esc(p.coverSub)}</p></div>
-    <form style="margin-top:14px">${editField('封面主标题','cover',p.cover,'text',auto('cover'))}${editField('副标题','coverSub',p.coverSub,'text',auto('coverSub'))}</form>`,btn('下载 PNG','cover-download','small'))}</div></div>`;
+    <div class="stack">${video ? variantsPane(p) : section('制作清单',checklist(p),btn('添加事项','new-check','small'))+coverSection(p)}</div></div>`;
+}
+
+function coverSection(p) {
+  return section('封面',`<div class="preview cover"><strong data-preview="cover">${esc(p.cover || '封面主标题')}</strong><p data-preview="coverSub">${esc(p.coverSub)}</p></div>
+    <form style="margin-top:14px">${editField('封面主标题','cover',p.cover,'text',auto('cover'))}${editField('副标题','coverSub',p.coverSub,'text',auto('coverSub'))}</form>`,btn('下载 PNG','cover-download','small'));
 }
 
 function checklist(p) {
   return p.checks.length ? `<div class="checklist">${p.checks.map((item,i) => `<label><input type="checkbox" data-check="${i}" ${checked(item.done)}>${esc(item.text)}</label>`).join('')}</div>` : empty('还没有待办。');
 }
 
+const filesSection = (p,hint) => section('项目附件',data.files.filter(file => p.fileIds.includes(file.id)).map(file => row(file.name, [fileSize(file.size),p.finalVideoId===file.id ? '成片' : ''].filter(Boolean).join(' · '),'file-download',
+  `data-id="${esc(file.id)}"`, isVideoFile(file) ? `<div class="actions">${btn('预览','preview-file','small',`data-id="${file.id}"`)}${p.finalVideoId === file.id ? '' : btn('设为成片','set-final','small',`data-id="${file.id}"`)}</div>` : '')).join('') || empty(hint),btn('添加文件','attach-project','small'));
+const linkedSection = p => section('引用素材',data.records.filter(item => p.assetIds.includes(item.id)).map(item => row(item.title,RECORDS[item.kind][0],'edit-record',`data-id="${esc(item.id)}"`)).join('') || empty('项目还没有引用素材。'),btn('关联素材','link-assets','small'));
+
+function storyboardPane(p) {
+  return section('分镜脚本',scriptTable(p),btn('＋ 添加一镜','add-piece','small')) +
+    (p.story ? section('分镜总纲',`<form>${editField('时间、画面与字幕','story',p.story,'textarea',auto('story'))}<p class="subtle" data-save-status>自动保存到本机</p></form>`) : '');
+}
+function recordPane(p) {
+  const lines = (p.shots || []).map(item => item.narration).filter(Boolean);
+  return `<div class="editor-grid"><div class="stack">
+    ${section('提词稿',lines.length ? `<pre class="script-text prompter">${esc(lines.join('\n\n'))}</pre>` : empty('分镜脚本定下来后，口播稿会汇总在这里，方便照着录。'),lines.length ? btn('复制','copy-prompter','small') : '')}
+    ${filesSection(p,'录完把口播原片和录屏放到这里。')}</div>
+    <div class="stack">${section('制作清单',checklist(p),btn('添加事项','new-check','small'))}</div></div>`;
+}
+function editPane(p) {
+  return `<div class="editor-grid"><div class="stack">${filesSection(p,'剪好的成片放这里，并设为成片。')}${linkedSection(p)}</div>
+    <div class="stack">${coverSection(p)}</div></div>`;
+}
+
 function productionPane(p) {
-  const linked = data.records.filter(item => p.assetIds.includes(item.id));
-  const files = data.files.filter(file => p.fileIds.includes(file.id));
   const video = p.format === '视频笔记';
+  if (video) return storyboardPane(p);
   const collection = video ? p.shots || [] : p.pages || [];
   const label = video ? '镜头' : '页面';
   const rows = collection.map((item,index) => {
@@ -647,16 +702,13 @@ function productionPane(p) {
       ${index ? move('上移',-1) : ''}${index<collection.length-1 ? move('下移',1) : ''}
       ${video ? (item.fileId ? btn('预览片段','preview-piece','small',idAttr) : '') : btn('预览','preview-page','small',idAttr)+btn('PNG','page-png','small',idAttr)}</div></div>`;
   }).join('');
-  const filesList = files.map(file => row(file.name, [fileSize(file.size),p.finalVideoId===file.id ? '成片' : ''].filter(Boolean).join(' · '),'file-download',
-    `data-id="${esc(file.id)}"`, isVideoFile(file) ? `<div class="actions">${btn('预览','preview-file','small',`data-id="${file.id}"`)}${p.finalVideoId === file.id ? '' : btn('设为成片','set-final','small',`data-id="${file.id}"`)}</div>` : '')).join('');
   return `<div class="editor-grid"><div class="stack">
-    ${video ? section('口播与画面',scriptTable(p),`<div class="actions">${btn('优化口播脚本','optimize-script','primary small')}${btn('＋ 添加一段','add-piece','small')}</div>`) + (p.scriptNotes?.length ? `<p class="note">需要你补充：${esc(p.scriptNotes.join('；'))}</p>` : '') + `<p class="subtle bridge-tools">本机优化服务没开时：${btn('复制给 AI','copy-script-prompt','small')}${btn('粘贴结果','paste-script','small')}</p>` :
-      section('图文分页',projectLayoutPicker(p) + (rows || empty('添加封面或内页，调整顺序后逐页导出。')),btn('＋ 添加'+label,'add-piece','small'))}
-    ${p.story || video ? section(video ? '分镜总纲' : '排版笔记',`<form>
-      ${editField(video ? '时间、画面与字幕' : '版式与素材要求','story',p.story,'textarea',auto('story'))}
-      <p class="subtle" data-save-status>自动保存到本机</p></form>`,video && p.story && !collection.length ? btn('拆成分镜','split-shots','small') : '') : ''}
-    ${section('项目附件',filesList || empty('可添加真实录屏、口播原片、成片或图片。'),btn('添加文件','attach-project','small'))}</div>
-    <div class="stack">${section('引用素材',linked.map(item => row(item.title,RECORDS[item.kind][0],'edit-record',`data-id="${esc(item.id)}"`)).join('') || empty('项目还没有引用素材。'),btn('关联素材','link-assets','small'))}
+    ${section('图文分页',projectLayoutPicker(p) + (rows || empty('添加封面或内页，调整顺序后逐页导出。')),btn('＋ 添加'+label,'add-piece','small'))}
+    ${p.story ? section('排版笔记',`<form>
+      ${editField('版式与素材要求','story',p.story,'textarea',auto('story'))}
+      <p class="subtle" data-save-status>自动保存到本机</p></form>`) : ''}
+    ${filesSection(p,'可添加图片或截图。')}</div>
+    <div class="stack">${linkedSection(p)}
     ${section('制作清单',checklist(p),btn('添加事项','new-check','small'))}</div></div>`;
 }
 
@@ -848,7 +900,6 @@ function createProject(fields, topic) {
   }
   if (topic?.rawIdea) {
     item.script = topic.rawIdea;
-    if (item.format === FORMATS[0]) item.shots = segmentsToShots(scriptSegments(topic.rawIdea).map(narration => ({narration})));
     item.outline = topic.angle || '';
     item.premise = (topic.angle || '').split('\n')[0].replace(/^•\s*/, '');
   }
@@ -863,7 +914,7 @@ function createProject(fields, topic) {
   data.projects.push(item);
   save();
   if (dialog.open) dialog.close();
-  go('editor',{id:item.id,tab:template || (topic && item.format === FORMATS[0]) ? 'production' : 'draft'});
+  go('editor',{id:item.id,tab:template ? 'production' : 'draft'});
 }
 
 function variantForm(item, selectedProject = project()) {
@@ -1363,38 +1414,36 @@ document.addEventListener('click', async event => {
       case 'split-script':
         if (!pieces(p).length && p.script?.trim()) { p.shots = segmentsToShots(scriptSegments(p.script).map(narration => ({narration}))); save(); render(); }
         break;
-      case 'optimize-script': {
-        const raw = (p.script || '').trim() || pieces(p).map(entry => entry.narration).filter(Boolean).join('\n');
+      case 'polish-script': {
+        const raw = (p.script || '').trim();
         if (!raw) throw new Error('先在「原始语料」里写下或口述内容。');
-        if (pieces(p).some(entry => entry.visual || entry.fileId) && !confirm('会替换现有的口播与画面表，继续吗？')) break;
-        const projectId = p.id;
-        button.disabled = true; button.textContent = '优化中，约 1 分钟…';
-        try {
-          let response;
-          try { response = await fetch(BRIDGE_URL+'/optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:p.title,raw})}); }
-          catch { throw new Error('连不上本机优化服务，请确认它已启动；也可以用下面的复制和粘贴。'); }
-          const result = await response.json().catch(() => ({}));
-          if (!response.ok) throw new Error(result.error || '优化失败，请稍后再试。');
-          const target = data.projects.find(entry => entry.id === projectId);
-          if (!target || !Array.isArray(result.rows) || !result.rows.length) throw new Error('没有拿到优化结果。');
-          target.shots = segmentsToShots(result.rows);
-          target.scriptNotes = Array.isArray(result.notes) ? result.notes.map(String).slice(0,8) : [];
-          if (result.title && !target.postTitle) target.postTitle = String(result.title).slice(0,60);
-          if (save()) alertUser('口播脚本已优化');
-        } finally { if (view.page === 'editor' && view.id === projectId) render(); }
+        let response;
+        try { response = await fetch(BRIDGE_URL+'/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:p.title,raw})}); }
+        catch { throw new Error('连不上本机的润色服务，请先让 Claude 把它启动。'); }
+        const job = await response.json().catch(() => ({}));
+        if (!response.ok || !job.id) throw new Error(job.error || '没能提交润色任务。');
+        p.polish = {jobId:job.id,requestedAt:Date.now(),xhs:{status:'pending'},douyin:{status:'pending'}};
+        save(); view.tab = 'polish'; render();
         break;
       }
-      case 'copy-script-prompt': {
-        const prompt = scriptPrompt(p);
-        if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(prompt); alertUser('已复制，粘贴给 AI 即可'); }
-        else openDialog('复制给 AI',`<label class="field">全选后复制<textarea class="tall" readonly>${esc(prompt)}</textarea></label>`);
+      case 'use-polish': {
+        const result = p.polish?.[d.id];
+        if (result?.status !== 'done') break;
+        if (pieces(p).length && !confirm('会替换现有的分镜脚本，继续吗？')) break;
+        const rows = result.rows?.length ? result.rows : polishRows(result.text);
+        if (!rows.length) throw new Error('这一版里没有读到口播段落。');
+        p.shots = segmentsToShots(rows);
+        p.polish.chosen = d.id;
+        const title = result.text.split('【标题备选】')[1]?.split(/\n\s*【/)[0].split('\n').map(line => line.replace(/^\s*\d+[.、]\s*/,'').trim()).find(Boolean);
+        if (title && !p.postTitle) p.postTitle = title.slice(0,60);
+        save(); view.tab = 'production'; render();
         break;
       }
-      case 'paste-script':
-        openDialog('粘贴优化结果',`<form data-form="script-table">
-          ${editField('把 AI 返回的表格粘贴到这里','table','','textarea','required class="tall" placeholder="| 口播 | 画面 | 时长 |"')}
-          <p class="subtle">会替换现有的口播与画面表，原始语料保持不变。</p>${actions('生成表格')}</form>`);
+      case 'copy-polish': case 'copy-prompter': {
+        const text = d.action === 'copy-polish' ? p.polish?.[d.id]?.text || '' : (p.shots || []).map(item => item.narration).filter(Boolean).join('\n\n');
+        await navigator.clipboard.writeText(text); alertUser('已复制');
         break;
+      }
       case 'split-shots':
         if (!pieces(p).length) {
           p.shots = p.story.split('\n').filter(line => line.trim()).map((line,index) => {
@@ -1523,12 +1572,6 @@ document.addEventListener('submit', async event => {
         const format = FORMATS.includes(submit.value) ? submit.value : FORMATS[0];
         data.topics.push({id:id(),projectId:'',rawIdea,title:draft.title,angle:draft.points,audience:draft.audience,format,links:[],time:Date.now()});
         alertUser('已存为'+(format === FORMATS[0] ? '视频' : '图文')+'选题');
-        break;
-      }
-      case 'script-table': {
-        const rows = parseScriptTable(fields.table);
-        if (!rows.length) throw new Error('没有读到表格，请粘贴带「口播」「画面」两列的表格。');
-        p.shots = segmentsToShots(rows);
         break;
       }
       case 'schedule': {

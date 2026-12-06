@@ -327,3 +327,15 @@ dialog::backdrop { background: #24113766; }
 
 .raw-pane .raw-input { width: 100%; min-height: 62vh; border: 0; resize: vertical; padding: 0; background: transparent; color: var(--ink); font-size: 16px; line-height: 1.8; }
 .bridge-tools { margin: 12px 0 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.polish-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.polish-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; align-items: start; }
+.polish-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.polish-head h3 { margin: 0 0 2px; font-size: 16px; }
+.script-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.8; }
+.script-text.prompter { font-size: 17px; }
+.polish-wait::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: currentColor; animation: polish-pulse 1.2s ease-in-out infinite; }
+@keyframes polish-pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .polish-wait::before { animation: none; } }
+.step-next { margin-top: 14px; justify-content: flex-end; }
+@media (max-width: 960px) { .polish-grid { grid-template-columns: minmax(0,1fr); } .polish-bar { flex-direction: column; align-items: stretch; } }
