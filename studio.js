@@ -404,7 +404,7 @@ function scriptPrompt(p) {
 
 function scriptTable(p) {
   const shots = p.shots || [];
-  if (!shots.length) return empty(p.script?.trim() ? '口播稿还没有拆段。' : '先在「口播稿」里写下或口述内容。',p.script?.trim() ? btn('按口播稿拆段','split-script','small') : '');
+  if (!shots.length) return empty(p.script?.trim() ? '原始语料还没有拆段。' : '先在「原始语料」里写下或口述内容。',p.script?.trim() ? btn('按原始语料拆段','split-script','small') : '');
   return `<div class="table-scroll"><table class="script-table"><thead><tr><th scope="col">#</th><th scope="col">口播</th><th scope="col">画面</th><th scope="col">时长</th><th scope="col"></th></tr></thead><tbody>
     ${shots.map((item,index) => {
       const idAttr = `data-id="${esc(item.id)}"`;
@@ -595,20 +595,19 @@ function editor() {
   const pane = {draft: draftPane, production: productionPane, variants: variantsPane};
   return head(p.title, '小红书 · ' + p.format + '　/　' + p.status,
     btn('返回内容生产','open-production','ghost') + btn('编辑排期','edit-schedule','', `data-id="${esc(p.id)}" data-source="project"`) + btn('导出制作包','export','primary')) +
-    tabs([['draft',p.format === '视频笔记' ? '口播稿' : '文案与大纲'],['production',p.format === '视频笔记' ? '口播与画面' : '图文分页'],['variants','平台版本']],view.tab,'data-editor-tab') +
+    tabs([['draft',p.format === '视频笔记' ? '原始语料' : '文案与大纲'],['production',p.format === '视频笔记' ? '口播与画面' : '图文分页'],['variants','平台版本']],view.tab,'data-editor-tab') +
     pane[view.tab](p);
 }
 
 const auto = name => `data-project="${name}"`;
 function draftPane(p) {
   const video = p.format === '视频笔记';
-  const scriptField = editField(video ? '口播稿' : '母稿','script',p.script,'textarea',auto('script')+' class="tall"');
+  const scriptField = editField(video ? '原始语料' : '母稿','script',p.script,'textarea',auto('script')+' class="tall"'+(video ? ' placeholder="口述或粘贴的原话放这里，优化后的脚本在「口播与画面」里。"' : ''));
   return `<div class="editor-grid"><div class="stack">
-    ${section('选题与口播',`<form>
+    ${section(video ? '原始语料' : '选题与文案',`<form>
       ${editField('项目名称','title',p.title,'text',auto('title'))}
       ${video ? scriptField : ''}
-      ${editField('个人观点与切入角度','premise',p.premise,'text',auto('premise'))}
-      ${editField('内容大纲','outline',p.outline,'textarea',auto('outline'))}
+      ${video ? '' : editField('个人观点与切入角度','premise',p.premise,'text',auto('premise'))+editField('内容大纲','outline',p.outline,'textarea',auto('outline'))}
       <div class="columns">${selectField('笔记类型','format',FORMATS,p.format,auto('format'))}${selectField('制作状态','status',STATUSES,p.status,auto('status'))}</div>
       ${p.expectedDate || p.projectKind === '商单' ? `<p class="subtle">${esc(p.projectKind || '个人选题')}${p.client ? ' · ' + esc(p.client) : ''} · ${p.expectedDate ? '预计 ' + dateLabel(p.expectedDate) : '日期待定'}</p>` : ''}
       ${video ? '' : scriptField}
@@ -1366,7 +1365,7 @@ document.addEventListener('click', async event => {
       case 'paste-script':
         openDialog('粘贴优化结果',`<form data-form="script-table">
           ${editField('把 AI 返回的表格粘贴到这里','table','','textarea','required class="tall" placeholder="| 口播 | 画面 | 时长 |"')}
-          <p class="subtle">会替换现有的口播与画面表，并同步更新口播稿。</p>${actions('生成表格')}</form>`);
+          <p class="subtle">会替换现有的口播与画面表，原始语料保持不变。</p>${actions('生成表格')}</form>`);
         break;
       case 'split-shots':
         if (!pieces(p).length) {
@@ -1502,7 +1501,6 @@ document.addEventListener('submit', async event => {
         const rows = parseScriptTable(fields.table);
         if (!rows.length) throw new Error('没有读到表格，请粘贴带「口播」「画面」两列的表格。');
         p.shots = segmentsToShots(rows);
-        p.script = rows.map(item => item.narration).filter(Boolean).join('\n\n');
         break;
       }
       case 'schedule': {
