@@ -240,13 +240,13 @@ function tabs(items, current, attribute) {
   return `<div class="tabs">${items.map(([key,label]) => `<button class="tab ${key === current ? 'active' : ''}" aria-pressed="${key === current}" ${attribute}="${key}">${label}</button>`).join('')}</div>`;
 }
 
-const WEEKLY_GROUPS = [['topics','AI 热点话题'],['images','AI 热点图文'],['videos','AI 热点视频']];
+const WEEKLY_GROUPS = [['topics','AI 热点话题'],['x','X 海外热帖'],['images','小红书热门图文'],['videos','小红书热门视频']];
 const BRIDGE_URL = 'http://127.0.0.1:8792';
 const feedUrl = name => location.protocol === 'file:' ? 'https://hiamberhuang.github.io/amber-social-studio/'+name : './'+name;
 
 function weeklyBoard() {
   const summary = weeklyFeed
-    ? [weeklyFeed.start + ' 至 ' + weeklyFeed.end, weeklyFeed.method].filter(Boolean).join(' · ')
+    ? weeklyFeed.start + ' 至 ' + weeklyFeed.end
     : weeklyState === 'loading' ? '正在读取周榜…' : weeklyState === 'error' ? '周榜读取失败，请稍后刷新。' : '首期采样尚未取得可核验的榜单数据。';
   return `<p class="weekly-period subtle" role="status">${esc(summary)}</p><div class="weekly-grid">${WEEKLY_GROUPS.map(([key,label]) => {
     const items = weeklyFeed?.[key] || [];
@@ -263,8 +263,8 @@ async function loadWeekly() {
     const response = await fetch(feedUrl('weekly-ai.json'),{cache:'no-cache',credentials:'omit'});
     if (!response.ok) throw new Error('周榜无法读取');
     const candidate = await response.json();
-    if (candidate.status === 'ready' && WEEKLY_GROUPS.every(([k]) => Array.isArray(candidate[k]))) {
-      for (const [k] of WEEKLY_GROUPS) candidate[k] = candidate[k].slice(0,5);
+    if (candidate.status === 'ready' && WEEKLY_GROUPS.every(([k]) => candidate[k] === undefined || Array.isArray(candidate[k]))) {
+      for (const [k] of WEEKLY_GROUPS) candidate[k] = (candidate[k] || []).slice(0,5);
       weeklyFeed = candidate;
     }
     weeklyState = weeklyFeed ? 'ready' : 'empty';
@@ -346,7 +346,7 @@ function inspiration() {
   if (filter === 'benchmark') {
     return head('选题库','每周看 AI 赛道涨粉快的博主，觉得不错的加入长期关注。',btn('＋ 手动添加','new-record','primary','data-kind="benchmark"')) + choices + benchmarkPanel();
   }
-  return head('选题库','查看小红书 AI 周榜，收藏值得继续研究的话题和作品。') + choices + weeklyBoard();
+  return head('选题库','看小红书和 X 上近 7 天的 AI 营销热点，收藏值得继续研究的话题和作品。') + choices + weeklyBoard();
 }
 
 function assets() {

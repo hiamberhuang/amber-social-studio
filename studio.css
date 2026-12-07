@@ -195,7 +195,7 @@ dialog::backdrop { background: #24113766; }
 .site-header .top-actions { flex-wrap: nowrap; }
 .calendar-layout { grid-template-columns: minmax(0,2fr) minmax(275px,1fr); }
 .weekly-period { margin: 0 0 12px; }
-.weekly-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; }
+.weekly-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
 .weekly-row { align-items: flex-start; gap: 9px; }
 .weekly-row .row-main { flex: 1; }
 .weekly-row a { font-weight: 675; }
