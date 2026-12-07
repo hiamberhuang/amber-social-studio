@@ -1,6 +1,81 @@
 {
-  "status": "pending",
+  "status": "ready",
+  "start": "2026-12-01",
+  "end": "2026-12-07",
+  "method": "TikHub 小红书搜索「AI营销」近 7 天自然笔记，按赞+藏排序",
   "topics": [],
-  "images": [],
-  "videos": []
+  "images": [
+    {
+      "title": "北大创业圆桌后，我发现这些创业新机会",
+      "author": "Toby",
+      "metric": "赞 123 · 藏 152 · 评 8",
+      "detail": "12-04 发布 · 看到Gary Vaynerchuk的视频，他提出了一个很有意思的观点：Social Media已经死了，Interest",
+      "url": "https://www.xiaohongshu.com/explore/6b128fc8000000001203e66d"
+    },
+    {
+      "title": "一人顶一团队？AI给中国老板集体开挂了",
+      "author": "Max聊科技",
+      "metric": "赞 132 · 藏 81 · 评 23",
+      "detail": "12-02 发布 · 今年AI电商的变化，多少有点超出预期了。 以前消费者买东西，基本是自己搜关键词、翻商品、看评价、比价格。现在这个流程正在",
+      "url": "https://www.xiaohongshu.com/explore/6b0fd6110000000020036f7c"
+    },
+    {
+      "title": "AI应用大爆发！十大赛道五巨头一次理清",
+      "author": "AI｜研习社",
+      "metric": "赞 48 · 藏 107 · 评 2",
+      "detail": "12-02 发布 · 别只盯着大模型！AI真正的红利在应用落地。 当下10大高景气细分方向： ✅AI+影视/游戏/国漫：AI赋能内容生产，降本",
+      "url": "https://www.xiaohongshu.com/explore/6b0f0030000000002003484d"
+    },
+    {
+      "title": "AI不太能替代的工作：增长营销",
+      "author": "Rachel瑞秋",
+      "metric": "赞 73 · 藏 47 · 评 10",
+      "detail": "12-06 发布 · 我最近在搭一套 B2B demand gen 的 AI agent 工具包，做着做着有个很深的感受：AI 能接手的东西其",
+      "url": "https://www.xiaohongshu.com/explore/6b156d09000000000b03b55f"
+    },
+    {
+      "title": "一个人+一队AI 🟰1000万",
+      "author": "Badstan",
+      "metric": "赞 36 · 藏 54 · 评 0",
+      "detail": "12-03 发布 · Dan Martell 把「一个人 + 一队 AI」怎么跑千万级公司讲得很具体：先找什么生意、按什么顺序把活交给 age",
+      "url": "https://www.xiaohongshu.com/explore/6b0d8879000000002500bba8"
+    }
+  ],
+  "videos": [
+    {
+      "title": "宜家用992词提示纸，让AI解决选家具难题",
+      "author": "SocialMarketing",
+      "metric": "赞 9,924 · 藏 5,482 · 评 234",
+      "detail": "12-04 发布 · 买家具最怕放进自己家不合适。宜家将992个词的AI提示词印在一张纸上，让AI根据消费者的真实居住空间生成设计效果图和购物",
+      "url": "https://www.xiaohongshu.com/explore/6b1292b30000000028022c93"
+    },
+    {
+      "title": "🔥穿越古代卖螺蛳粉！创意带货视频教程～",
+      "author": "1只卷",
+      "metric": "赞 212 · 藏 60 · 评 11",
+      "detail": "12-03 发布 · #AI视频 #创意 #AI玩法 #爆款营销视频拆解 #用短剧的方式带货 #穿越 #AI创意 #AI剧",
+      "url": "https://www.xiaohongshu.com/explore/6b10ea4f0000000028013c55"
+    },
+    {
+      "title": "ai已进入大乱斗时代",
+      "author": "崔催更",
+      "metric": "赞 255 · 藏 4 · 评 10",
+      "detail": "12-04 发布 · #吐槽 #避雷 #ai广告",
+      "url": "https://www.xiaohongshu.com/explore/6b0fcd4d0000000026005142"
+    },
+    {
+      "title": "AI在零售品牌中的应用已经到什么level了",
+      "author": "你好阿Jo",
+      "metric": "赞 110 · 藏 102 · 评 10",
+      "detail": "12-04 发布 · 零售品牌可以如何更好地用AI来提效？3个AI营销应用场景思路 #品牌营销 #市场营销 #AI营销 #AI创业",
+      "url": "https://www.xiaohongshu.com/explore/6b12934c000000000401f288"
+    },
+    {
+      "title": "传统AI漫剧带货方法",
+      "author": "饼饼有礼",
+      "metric": "赞 77 · 藏 29 · 评 0",
+      "detail": "12-07 发布 · @天总 #竺天天 #天总 #天总语录 #斯嘉丽的行李 #AI漫剧howto #ai漫剧 #ai带货 #短剧",
+      "url": "https://www.xiaohongshu.com/explore/6b14ee2f000000000901dd74"
+    }
+  ]
 }
