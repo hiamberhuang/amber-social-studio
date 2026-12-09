@@ -1,112 +1,140 @@
 {
   "status": "ready",
-  "start": "2026-12-01",
-  "end": "2026-12-07",
+  "start": "2026-12-03",
+  "end": "2026-12-09",
   "method": "TikHub 小红书搜索 + X 账号热帖，近 7 天按互动排序",
   "topics": [
     {
-      "title": "#AI视频",
+      "title": "#ai工具",
       "author": "",
-      "metric": "2 篇笔记 · 赞藏 291",
+      "metric": "4 篇笔记 · 赞藏 5,661",
+      "detail": "小红书近 7 天热门笔记里的话题",
+      "url": ""
+    },
+    {
+      "title": "#ai",
+      "author": "",
+      "metric": "4 篇笔记 · 赞藏 1,606",
+      "detail": "小红书近 7 天热门笔记里的话题",
+      "url": ""
+    },
+    {
+      "title": "#电商",
+      "author": "",
+      "metric": "2 篇笔记 · 赞藏 1,557",
+      "detail": "小红书近 7 天热门笔记里的话题",
+      "url": ""
+    },
+    {
+      "title": "#自媒体运营",
+      "author": "",
+      "metric": "2 篇笔记 · 赞藏 795",
+      "detail": "小红书近 7 天热门笔记里的话题",
+      "url": ""
+    },
+    {
+      "title": "#自媒体工具",
+      "author": "",
+      "metric": "2 篇笔记 · 赞藏 795",
       "detail": "小红书近 7 天热门笔记里的话题",
       "url": ""
     }
   ],
   "x": [
     {
-      "title": "“营销已被解决”：开源漏斗框架，直接交给 agent 搭",
+      "title": "开源营销工具包 2.0：96 个文案钩子 + 60 套模板",
+      "author": "@Jackhaldorsson",
+      "metric": "♥ 378 · 🔖 489",
+      "detail": "2026-12-08 简报入选",
+      "url": "https://x.com/Jackhaldorsson/status/2129850991948464584"
+    },
+    {
+      "title": "一批开源营销工具上线，直接交给你的 agent 用",
       "author": "@shannholmberg",
-      "metric": "♥ 504 · 🔖 1230",
-      "detail": "2026-12-03 简报入选",
-      "url": "https://x.com/shannholmberg/status/2127870403771302058"
+      "metric": "♥ 172 · 🔖 252",
+      "detail": "2026-12-08 简报入选",
+      "url": "https://x.com/shannholmberg/status/2129979199339573437"
     },
     {
-      "title": "ChatGPT / Claude / Gemini 都爱引用的页面结构（GEO）",
-      "author": "@irabukht",
-      "metric": "♥ 168 · 🔖 442",
-      "detail": "2026-12-03 简报入选",
-      "url": "https://x.com/irabukht/status/2128160414991290683"
-    },
-    {
-      "title": "风向反转：现在是工程师在找营销合伙人",
-      "author": "@lennysan",
-      "metric": "♥ 303 · 🔖 90",
-      "detail": "2026-12-03 简报入选",
-      "url": "https://x.com/lennysan/status/2127922368240894372"
+      "title": "Higgsfield 砸 50 万美元办 48 小时 AI 短片赛",
+      "author": "@higgsfield_ai",
+      "metric": "♥ 1312 · 🔖 846",
+      "detail": "2026-12-08 简报入选",
+      "url": "https://x.com/higgsfield_ai/status/2129908805203050599"
     }
   ],
   "images": [
     {
       "title": "北大创业圆桌后，我发现这些创业新机会",
       "author": "Toby",
-      "metric": "赞 123 · 藏 152 · 评 8",
+      "metric": "赞 182 · 藏 227 · 评 14",
       "detail": "12-04 发布 · 看到Gary Vaynerchuk的视频，他提出了一个很有意思的观点：Social Media已经死了，Interest",
       "url": "https://www.xiaohongshu.com/explore/6b128fc8000000001203e66d"
     },
     {
-      "title": "一人顶一团队？AI给中国老板集体开挂了",
-      "author": "Max聊科技",
-      "metric": "赞 132 · 藏 81 · 评 23",
-      "detail": "12-02 发布 · 今年AI电商的变化，多少有点超出预期了。 以前消费者买东西，基本是自己搜关键词、翻商品、看评价、比价格。现在这个流程正在",
-      "url": "https://www.xiaohongshu.com/explore/6b0fd6110000000020036f7c"
-    },
-    {
-      "title": "AI应用大爆发！十大赛道五巨头一次理清",
-      "author": "AI｜研习社",
-      "metric": "赞 48 · 藏 107 · 评 2",
-      "detail": "12-02 发布 · 别只盯着大模型！AI真正的红利在应用落地。 当下10大高景气细分方向： ✅AI+影视/游戏/国漫：AI赋能内容生产，降本",
-      "url": "https://www.xiaohongshu.com/explore/6b0f0030000000002003484d"
+      "title": "“耄耋梗”年年翻车，AI也不该替品牌背锅",
+      "author": "宠嗅Pro",
+      "metric": "赞 170 · 藏 1 · 评 14",
+      "detail": "12-08 发布 · 宠物行业的热梗，总有人用；同一个坑，也总有人踩。 “耄耋”不是一个天然等于虐猫的词，但围绕相关猫图的传播，早已不止“可爱",
+      "url": "https://www.xiaohongshu.com/explore/6b17a87a000000000901d03e"
     },
     {
       "title": "AI不太能替代的工作：增长营销",
       "author": "Rachel瑞秋",
-      "metric": "赞 73 · 藏 47 · 评 10",
+      "metric": "赞 99 · 藏 69 · 评 10",
       "detail": "12-06 发布 · 我最近在搭一套 B2B demand gen 的 AI agent 工具包，做着做着有个很深的感受：AI 能接手的东西其",
       "url": "https://www.xiaohongshu.com/explore/6b156d09000000000b03b55f"
     },
     {
-      "title": "一个人+一队AI 🟰1000万",
-      "author": "Badstan",
-      "metric": "赞 36 · 藏 54 · 评 0",
-      "detail": "12-03 发布 · Dan Martell 把「一个人 + 一队 AI」怎么跑千万级公司讲得很具体：先找什么生意、按什么顺序把活交给 age",
-      "url": "https://www.xiaohongshu.com/explore/6b0d8879000000002500bba8"
+      "title": "给组里招28届的实习同学～ 营销运营岗位 [一R]bg要求： 28年毕业，有相关实习经历或专业优先。偏好长期实习，部门氛",
+      "author": "Ani",
+      "metric": "赞 64 · 藏 73 · 评 11",
+      "detail": "12-07 发布 · 给组里招28届的实习同学～ 营销运营岗位 [一R]bg要求： 28年毕业，有相关实习经历或专业优先。偏好长期实习，部门氛",
+      "url": "https://www.xiaohongshu.com/explore/6b164f4900000000060269da"
+    },
+    {
+      "title": "诚招海外＋国内广告投手，远程办公",
+      "author": "雨泽",
+      "metric": "赞 79 · 藏 57 · 评 12",
+      "detail": "12-06 发布 · 我们是 SecVibe（secvibe.gcsa.com）👋 与 AI Agent 一起编写、审计和运行代码的安全工作",
+      "url": "https://www.xiaohongshu.com/explore/6b1507d8000000000f03ae51"
     }
   ],
   "videos": [
     {
       "title": "宜家用992词提示纸，让AI解决选家具难题",
       "author": "SocialMarketing",
-      "metric": "赞 9,924 · 藏 5,482 · 评 234",
+      "metric": "赞 12,015 · 藏 6,547 · 评 279",
       "detail": "12-04 发布 · 买家具最怕放进自己家不合适。宜家将992个词的AI提示词印在一张纸上，让AI根据消费者的真实居住空间生成设计效果图和购物",
       "url": "https://www.xiaohongshu.com/explore/6b1292b30000000028022c93"
     },
     {
-      "title": "🔥穿越古代卖螺蛳粉！创意带货视频教程～",
-      "author": "1只卷",
-      "metric": "赞 212 · 藏 60 · 评 11",
-      "detail": "12-03 发布 · #AI视频 #创意 #AI玩法 #爆款营销视频拆解 #用短剧的方式带货 #穿越 #AI创意 #AI剧",
-      "url": "https://www.xiaohongshu.com/explore/6b10ea4f0000000028013c55"
+      "title": "8块8壁纸竟然卖了1万单！手把手教你用AI做",
+      "author": "老刘好",
+      "metric": "赞 1,591 · 藏 2,755 · 评 50",
+      "detail": "12-06 发布 · 没想到一张手机壁纸可以卖得这么好 我试着用AI跑通了整套壁纸的制作 把三个关键步骤总结出来啦 希望对你有帮助 #AI工具",
+      "url": "https://www.xiaohongshu.com/explore/6b11211e000000000401e79a"
     },
     {
-      "title": "ai已进入大乱斗时代",
-      "author": "崔催更",
-      "metric": "赞 255 · 藏 4 · 评 10",
-      "detail": "12-04 发布 · #吐槽 #避雷 #ai广告",
-      "url": "https://www.xiaohongshu.com/explore/6b0fcd4d0000000026005142"
+      "title": "🔥AI整活！反转带货视频！附教程！",
+      "author": "AI创意社",
+      "metric": "赞 2,603 · 藏 873 · 评 32",
+      "detail": "12-05 发布 · 就说这件事重不重要吧！太有意思了！小白也能复刻！❤️✂️ying老师❤️辅助～#AI漫剧howto #好视频扶持计划",
+      "url": "https://www.xiaohongshu.com/explore/6b13f53c000000000d03130b"
     },
     {
-      "title": "AI在零售品牌中的应用已经到什么level了",
-      "author": "你好阿Jo",
-      "metric": "赞 110 · 藏 102 · 评 10",
-      "detail": "12-04 发布 · 零售品牌可以如何更好地用AI来提效？3个AI营销应用场景思路 #品牌营销 #市场营销 #AI营销 #AI创业",
-      "url": "https://www.xiaohongshu.com/explore/6b12934c000000000401f288"
+      "title": "用AI做变现的好物号：让我月入3w的工作流",
+      "author": "Elise 是 EE（ai 版）",
+      "metric": "赞 810 · 藏 1,334 · 评 43",
+      "detail": "12-03 发布 · 做小红书好物号，最容易踩的坑就是：今天灵光一闪拍一条，明天不知道拍啥就断更了。 我自己好物账号能稳定月接 20 条广，靠",
+      "url": "https://www.xiaohongshu.com/explore/6b11291e000000000401be11"
     },
     {
-      "title": "🇲🇾Marketer真的快失业了？",
-      "author": "营销小妹子",
-      "metric": "赞 36 · 藏 38 · 评 0",
-      "detail": "12-01 发布 · 目前用了一短时间 总结出来 《A艾 Ads 的利与弊》 [向右R] 好处： - **提高效率：** 快速生成文案、图片和",
-      "url": "https://www.xiaohongshu.com/explore/6b0ecc5600000000190371ec"
+      "title": "一人如何把AI和跨境同时做起来",
+      "author": "孤狼创业说",
+      "metric": "赞 384 · 藏 784 · 评 13",
+      "detail": "12-05 发布 · 一个人要把AI和跨境同时做起来，关键不是堆工具，是把获客、内容和履约串成一套能重复跑的方法。 #创业 #电商 #co",
+      "url": "https://www.xiaohongshu.com/explore/6b0643e0000000002b028cc1"
     }
   ]
 }
