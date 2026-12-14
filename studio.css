@@ -372,3 +372,16 @@ dialog::backdrop { background: #24113766; }
 .photo-pick img { width: 132px; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; background: var(--wash); }
 .photo-missing { min-height: 60px; }
 .ip-persona { margin: 6px 0 4px; }
+
+.desk-who { padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.desk-who h2 { margin: 2px 0 4px; font-size: 20px; }
+.desk-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+.flow-step { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+.flow-head { display: flex; align-items: center; gap: 8px; }
+.flow-head h3 { margin: 0; font-size: 16px; }
+.flow-index { width: 24px; height: 24px; border-radius: 50%; background: var(--wash); color: var(--accent-dark); font-weight: 720; font-size: 13px; display: grid; place-items: center; flex: 0 0 auto; }
+.flow-step ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; color: var(--soft); font-size: 13.5px; flex: 1; }
+.flow-step strong { color: var(--ink); }
+@media (max-width: 1000px) { .flow, .desk-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .desk-who { flex-direction: column; align-items: flex-start; } }
+@media (max-width: 560px) { .flow { grid-template-columns: 1fr; } }

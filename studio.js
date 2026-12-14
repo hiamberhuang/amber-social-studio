@@ -2,7 +2,7 @@
 
 const STORAGE_KEY = 'amber-studio-v1';
 const NAV = {
-  home: ['发布日历', '▦'], inspiration: ['选题库', '✧'], production: ['内容生产', '▤'],
+  desk: ['工作台', '◈'], inspiration: ['选题库', '✧'], production: ['内容生产', '▤'], home: ['发布日历', '▦'],
   matrix: ['账号管理', '▣'], review: ['数据复盘', '▥']
 };
 const RECORDS = {
@@ -81,7 +81,7 @@ const content = document.querySelector('#content');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 let toastTimeout;
-let view = {page: 'home', filter: '', id: '', tab: 'draft'};
+let view = {page: 'desk', filter: '', id: '', tab: 'draft'};
 let dbPromise;
 let calendarMonth = '';
 let selectedDay = '';
@@ -148,7 +148,7 @@ function render() {
   document.querySelector('#navigation').innerHTML = Object.entries(NAV).map(([key, [label, icon]]) =>
     `<button class="nav-item" data-nav="${key}" ${key === active ? 'aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${icon}</span>${label}</button>`
   ).join('');
-  const pages = {home, inspiration, production, matrix, review, assets, projects, style, editor};
+  const pages = {desk, home, inspiration, production, matrix, review, assets, projects, style, editor};
   content.innerHTML = (storageError ? `<p class="note" role="alert">${esc(storageError)}</p>` : '') + pages[view.page]();
 }
 
@@ -200,6 +200,60 @@ function monthGrid(month, today, entries) {
     </button>`;
   });
   return `<div class="calendar-grid">${['一','二','三','四','五','六','日'].map(day => `<span class="day-heading">周${day}</span>`).join('')}${cells.join('')}</div>`;
+}
+
+let deskStore = null, deskLoading = false;
+async function loadDesk() {
+  if (deskLoading) return;
+  deskLoading = true;
+  try {
+    const [notes,ip] = await Promise.all([bridge('/warehouse/notes?status=candidate'),bridge('/warehouse/benchmarks')]);
+    deskStore = {counts:notes.counts,batch:notes.batches[0],profile:ip.profile,benchmarks:ip.benchmarks.length};
+    ipStore = ip;
+  } catch { deskStore = {offline:true}; }
+  deskLoading = false;
+  if (view.page === 'desk' && !dialog.open) render();
+}
+function desk() {
+  if (!deskStore) loadDesk();
+  const today = todayKey(), month = today.slice(0,7), live = deskStore && !deskStore.offline;
+  const all = planningItems();
+  const due = all.filter(item => item.date.startsWith(month+'-') && item.status !== '已发布');
+  const byStatus = status => data.projects.filter(item => item.status === status).length;
+  const replicas = [...Object.values(data.replicas),...data.ipReplicas];
+  const running = replicas.filter(item => item.status === 'pending').length, waiting = replicas.filter(item => item.status === 'waiting').length;
+  const unsaved = replicas.filter(item => item.status === 'done' && !item.topicId).length;
+  const freeTopics = data.topics.filter(item => !item.projectId).length;
+  const candidates = live ? deskStore.counts.candidate || 0 : null, library = live ? deskStore.counts.library || 0 : null;
+  const number = value => value === null ? '—' : value;
+  const jump = (label,page,filter,style = 'small') => btn(label,'goto',style,`data-page="${page}" data-to="${filter || ''}"`);
+  const profile = live ? deskStore.profile : null;
+  const who = `<section class="card desk-who"><div><small class="subtle">我的 IP</small>
+      <h2>${esc(profile?.identity || '还没写身份句')}</h2>
+      <p class="subtle">${esc(profile?.identity ? ['母题：'+(profile.motifs.join(' / ') || '未填'),'可用经历 '+profile.proof.length+' 条',deskStore.benchmarks+' 个对标'].join(' · ') : live ? '写一句别人能复述的身份句，复刻和选题都会围着它转。' : '本机服务没连上，候选池、对标和照片库暂时读不到。')}</p></div>
+      <div class="actions">${live ? jump(profile?.identity ? '看对标与档案' : '去写档案','inspiration','benchmark',profile?.identity ? 'small' : 'small primary') : btn('重试','reload-desk','small')}</div></section>`;
+  const tiles = `<div class="calendar-summary desk-tiles">
+      <div><span>候选待筛</span><strong>${number(candidates)}</strong></div>
+      <div><span>等你处理的复刻稿</span><strong>${waiting + unsaved}</strong></div>
+      <div><span>待审核</span><strong>${byStatus('待审核')}</strong></div>
+      <div><span>本月待发布</span><strong>${due.length}</strong></div></div>`;
+  const step = (index,title,lines,actions) => `<section class="card flow-step"><div class="flow-head"><span class="flow-index">${index}</span><h3>${title}</h3></div>
+      <ul>${lines.filter(Boolean).map(line => `<li>${line}</li>`).join('')}</ul><div class="actions">${actions}</div></section>`;
+  const batch = live && deskStore.batch ? `最近一批 ${esc(deskStore.batch.day)}：采集 ${deskStore.batch.collected}，进候选 ${deskStore.batch.kept}` : '';
+  const flow = `<div class="flow">${[
+    step(1,'找选题',[`候选 <strong>${number(candidates)}</strong> 条待筛 · 爆文库 <strong>${number(library)}</strong> 条`,batch,'想补一批，跟 Claude 说「跑采集」'],
+      jump('筛候选','inspiration','candidate','small primary')+jump('热点','inspiration','radar')),
+    step(2,'复刻成稿',[`复刻中 <strong>${running}</strong> · 等你补材料 <strong>${waiting}</strong> · 出稿未存 <strong>${unsaved}</strong>`,`还没开做的选题 <strong>${freeTopics}</strong> 个`,running ? '有任务在排队，跟 Claude 说「跑复刻」' : ''],
+      jump('个人 IP 复刻','inspiration','benchmark','small primary')+jump('爆文库','inspiration','library')+jump('我的选题','inspiration','topics')),
+    step(3,'制作与审核',[`待制作 <strong>${byStatus('待制作')}</strong> · 制作中 <strong>${byStatus('制作中')}</strong> · 待审核 <strong>${byStatus('待审核')}</strong>`,'配图从照片库里挑'],
+      jump('内容生产','production','','small primary')+jump('照片库','assets','photos')),
+    step(4,'发布与复盘',[`已定稿待发 <strong>${byStatus('已定稿')}</strong> · 本月待发布 <strong>${due.length}</strong>`,`已发布 <strong>${byStatus('已发布')}</strong> 条，回填数据后看原创和复刻哪个好`],
+      jump('发布日历','home','','small primary')+jump('数据复盘','review',''))].join('')}</div>`;
+  const next = due.filter(item => item.date >= today).slice(0,5).map(item => planningRow(item,today)).join('');
+  const late = due.filter(item => item.date < today).slice(0,5).map(item => planningRow(item,today)).join('');
+  return head('工作台','从找选题到复盘，今天先做哪一步。',btn('＋ 记一个灵感','new-topic','primary')) + who + tiles + flow +
+    `<div class="calendar-layout"><div class="stack">${section('接下来要发的',next || empty('本月没有排了日期的内容。',jump('去排期','home','')))}</div>
+      <div class="stack">${late ? section('已过预计日期',late) : section('最近的复刻稿',newest(data.ipReplicas).slice(0,4).map(item => row(item.topic || '按我的档案出题',[item.benchmark,item.status === 'done' ? '已出稿' : item.status === 'waiting' ? '等你补材料' : '复刻中'].join(' · '),'goto','data-page="inspiration" data-to="benchmark"')).join('') || empty('还没有复刻稿。'))}</div></div>`;
 }
 
 function home() {
@@ -1736,6 +1790,8 @@ document.addEventListener('click', async event => {
       case 'reload-review': fanTrend = null; backupList = null; render(); break;
       case 'library-filter': view.replica = d.mode; render(); break;
       case 'new-note': noteForm(); break;
+      case 'goto': go(d.page,{filter:d.to || ''}); break;
+      case 'reload-desk': deskStore = null; render(); break;
       case 'reload-photos': photoStore = null; photoError = ''; render(); break;
       case 'photo-kind': view.kind = d.kind; render(); break;
       case 'more-photos': loadPhotos(true); break;
