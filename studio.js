@@ -67,6 +67,7 @@ function applyDefaults() {
   data.publications ||= [];
   data.accounts ||= [];
   data.replicas ||= {};
+  data.ipReplicas ||= [];
 }
 applyDefaults();
 window.addEventListener('storage', event => {
@@ -352,16 +353,18 @@ function inspiration() {
     return head('选题库','有想法先说出来存下，想做的时候一键开始制作。',btn('＋ 记一个灵感','new-topic','primary')) + choices + topics();
   }
   if (filter === 'benchmark') {
-    return head('选题库','每周看 AI 赛道涨粉快的博主，觉得不错的加入长期关注。',btn('＋ 手动添加','new-record','primary','data-kind="benchmark"')) + choices + benchmarkPanel();
+    return head('选题库','每周看 AI 赛道涨粉快的博主，觉得不错的加入长期关注。',btn('＋ 手动添加','new-record','primary','data-kind="benchmark"')) + choices + ipPanel() + benchmarkPanel();
   }
   return head('选题库','看小红书和 X 上近 7 天的 AI 营销热点，收藏值得继续研究的话题和作品。') + choices + weeklyBoard();
 }
 
 function assets() {
   const filter = view.filter || 'personal';
+  const kinds = tabs([['personal','我的蒸馏'],['brief','客户 brief'],['photos','照片库']],filter,'data-filter');
+  if (filter === 'photos') return head('原始素材','你在「照片」里收藏的照片。只在这台电脑上看得到，不会上传。',btn('重新同步','sync-photos','ghost')) + kinds + photoPanel();
   const list = newest(data.records.filter(item => item.kind === filter));
   return head('原始素材','把素材、原话和出处留在一起，后面写稿和剪视频都找得到。',btn('＋ 添加素材','new-record','primary',`data-kind="${filter}"`)) +
-    tabs([['personal','我的蒸馏'],['brief','客户 brief']],filter,'data-filter') +
+    kinds +
     section(RECORDS[filter][0], list.map(item => row(item.title, [item.notes, item.fileId ? '有附件' : ''].filter(Boolean).join(' · '), 'edit-record', `data-id="${esc(item.id)}"`, badge(item.visibility || '待确认公开范围',true))).join('') ||
     empty(filter === 'personal' ? '先存一段口述、一条观点，或一份值得复用的录屏。' : '添加原始 brief，记下对方要解决的问题和可公开范围。'));
 }
@@ -484,6 +487,126 @@ function replicaTitle(item) {
   const found = (item.text || '').match(/【标题备选】[\s\S]*?(?:\d[.、)]\s*|[-•]\s*)([^\n]+)/);
   return (found ? found[1] : item.title || '').replace(/[「」"“”]/g,'').trim().slice(0,52);
 }
+// ---- 照片库 ----
+let photoStore = null, photoError = '', photoLoading = false, ipStore = null, ipError = '', ipTimer = 0;
+const photoUrls = new Map();
+const photoKey = () => (view.kind || '')+'|'+(view.q || '');
+async function loadPhotos(more) {
+  if (photoLoading) return;
+  photoLoading = true;
+  const key = photoKey(), offset = more && photoStore?.key === key ? photoStore.photos.length : 0;
+  try {
+    const result = await bridge('/warehouse/photos?kind='+encodeURIComponent(view.kind || '')+'&q='+encodeURIComponent(view.q || '')+'&offset='+offset);
+    photoStore = offset ? {...photoStore,photos:[...photoStore.photos,...result.photos]} : {...result,key};
+    photoError = '';
+  } catch { photoStore = null; photoError = 'offline'; }
+  photoLoading = false;
+  if (view.page === 'assets' && view.filter === 'photos' && !dialog.open) render();
+}
+async function hydratePhotos() {
+  for (const image of document.querySelectorAll('img[data-photo]:not([src])')) {
+    const ident = image.dataset.photo;
+    try {
+      if (!photoUrls.has(ident)) {
+        const response = await fetch(BRIDGE_URL+'/warehouse/photo/'+ident);
+        if (!response.ok) throw new Error('missing');
+        photoUrls.set(ident,URL.createObjectURL(await response.blob()));
+      }
+      image.src = photoUrls.get(ident);
+    } catch { image.alt = '读不到这张'; image.classList.add('photo-missing'); }
+  }
+}
+const photoTag = (ident, extra = '') => `<img data-photo="${esc(ident)}" alt="" loading="lazy" ${extra}>`;
+function photoPanel() {
+  if (photoError) return section('照片库',empty('连不上本机服务，暂时读不到照片库。',btn('重试','reload-photos','small')));
+  if (!photoStore || photoStore.key !== photoKey()) { loadPhotos(); return section('照片库','<p class="subtle">正在读取…</p>'); }
+  const {photos,total,counts,kinds} = photoStore;
+  const all = Object.values(counts).reduce((sum,value) => sum+value,0);
+  const chips = `<div class="tabs">${[['','全部 '+all],...Object.entries(kinds).map(([key,label]) => [key,label+' '+(counts[key] || 0)])]
+    .map(([key,label]) => `<button class="tab ${key === (view.kind || '') ? 'active' : ''}" aria-pressed="${key === (view.kind || '')}" data-action="photo-kind" data-kind="${esc(key)}">${esc(label)}</button>`).join('')}</div>
+    <form data-form="photo-search" class="photo-search"><input name="q" value="${esc(view.q || '')}" placeholder="搜场景、地点、备注或年份，例如：海边 2025" aria-label="搜索照片"><button class="button small" type="submit">搜索</button></form>`;
+  const grid = photos.map(item => `<button class="photo-cell" data-action="open-photo" data-id="${esc(item.id)}" title="${esc(item.taken.slice(0,10)+' '+item.labels.slice(0,4).join('、'))}">${photoTag(item.id)}${item.note ? '<span class="photo-note">有备注</span>' : ''}</button>`).join('');
+  setTimeout(hydratePhotos,0);
+  return section('我收藏的照片',chips+(grid ? `<div class="photo-grid">${grid}</div>` : empty('这个筛选下没有照片。'))+
+    (photos.length < total ? `<div class="actions">${btn(photoLoading ? '读取中…' : '再看 60 张','more-photos','small')}</div>` : ''),badge(total+' 张',true));
+}
+function photoDialog(item) {
+  const facts = [item.taken.slice(0,16),item.width+'×'+item.height,photoStore?.kinds[item.kind],item.place,item.app].filter(Boolean).join(' · ');
+  openDialog('照片',`<form data-form="photo-note" data-id="${esc(item.id)}"><div class="photo-large">${photoTag(item.id)}</div>
+    <p class="subtle">${esc(facts)}</p><p class="subtle">${esc(item.labels.join('、') || '没有自动标签')}</p>
+    ${editField('备注（哪次活动、适合配什么内容）','note',item.note,'text','maxlength="300"')}
+    ${item.hasOriginal ? '' : '<p class="subtle">原图在 iCloud，这里是预览图。要用原图时在「照片」里导出。</p>'}
+    ${actions('保存备注',btn('复制编号','copy-photo','ghost',`data-id="${esc(item.id)}"`)+btn('不再显示','hide-photo','ghost',`data-id="${esc(item.id)}"`))}</form>`);
+  setTimeout(hydratePhotos,0);
+}
+
+// ---- 个人 IP 复刻 ----
+async function loadIp(force) {
+  if (ipStore && !force) return;
+  try { ipStore = await bridge('/warehouse/benchmarks'); ipError = ''; } catch { ipStore = null; ipError = 'offline'; }
+  if (view.page === 'inspiration' && view.filter === 'benchmark' && !dialog.open) render();
+}
+const listHtml = items => items?.length ? `<ul class="creator-notes">${items.map(text => `<li>${esc(text)}</li>`).join('')}</ul>` : '';
+function ipPanel() {
+  if (ipError) return section('个人 IP 复刻',empty('连不上本机服务，暂时读不到对标蒸馏。',btn('重试','reload-ip','small')));
+  if (!ipStore) { loadIp(); return section('个人 IP 复刻','<p class="subtle">正在读取…</p>'); }
+  const {benchmarks,profile} = ipStore;
+  const ready = Boolean(profile.identity);
+  const mine = `<div class="row note-row"><div class="row-main"><strong>${esc(profile.identity || '还没写身份句')}</strong>
+    <small>${esc(ready ? ['母题：'+(profile.motifs.join(' / ') || '未填'),'可用经历 '+profile.proof.length+' 条',profile.audience ? '写给：'+profile.audience : ''].filter(Boolean).join(' · ') : '先写一句别人能复述的身份句，再列几条真实经历。复刻时只会用这里的事实，不会替你编。')}</small></div>
+    <div class="actions note-actions">${btn(ready ? '改档案' : '写档案','edit-profile','small '+(ready ? '' : 'primary'))}</div></div>`;
+  const cards = benchmarks.map(item => `<div class="row note-row"><div class="row-main">${safeLink(item.url) ? `<a href="${esc(safeLink(item.url))}" target="_blank" rel="noopener noreferrer">${esc(item.name)}</a>` : `<strong>${esc(item.name)}</strong>`}
+    <small>${esc([item.platform,item.form,item.fans ? figure(item.fans)+' 粉' : '',item.updated ? '蒸馏于 '+item.updated : ''].filter(Boolean).join(' · '))}</small>
+    <p class="ip-persona">${esc(item.persona)}</p>
+    <details class="topic-details"><summary>母题、公式和依据</summary>
+      ${item.motifs.length ? '<small>反复讲的母题</small>'+listHtml(item.motifs) : ''}${item.formulas.length ? '<small>标题公式</small>'+listHtml(item.formulas) : ''}
+      ${item.structure ? `<small>内容结构</small><p class="subtle">${esc(item.structure)}</p>` : ''}${item.evidence.length ? '<small>数据依据</small>'+listHtml(item.evidence) : ''}
+      ${item.borrow.length ? '<small>可以照搬</small>'+listHtml(item.borrow) : ''}${item.avoid ? `<small>不要学</small><p class="subtle">${esc(item.avoid)}</p>` : ''}</details></div>
+    <div class="actions note-actions">${btn('照 TA 的方式复刻','ip-replica','small primary',`data-id="${esc(item.id)}"`)}</div></div>`).join('');
+  const drafts = newest(data.ipReplicas).map(item => {
+    const state = item.status === 'done' ? btn('看复刻稿','view-ip','small primary',`data-id="${esc(item.jobId)}"`) : badge(item.status === 'waiting' ? '等你补材料' : item.status === 'error' ? '出错了' : '复刻中',true);
+    return row(item.topic || '按我的档案出题',[item.benchmark,item.form,item.note].filter(Boolean).join(' · '),'view-ip',`data-id="${esc(item.jobId)}"`,state);
+  }).join('');
+  if (data.ipReplicas.some(item => ['pending','waiting'].includes(item.status))) watchIp();
+  return section('我的 IP 档案',mine) + section('对标蒸馏',cards || empty('还没有蒸馏过的对标。跟 Claude 说「蒸馏这个账号」并贴上主页链接。'),badge(benchmarks.length+' 个',true)) +
+    (drafts ? section('复刻稿',drafts) : '');
+}
+function profileForm(profile) {
+  openDialog('我的 IP 档案',`<form data-form="ip-profile">
+    ${editField('身份句（一句别人能复述的话）','identity',profile.identity,'text','required maxlength="200" placeholder="例如：在 AI 公司带市场部，同时自己做号的人"')}
+    ${editField('我要反复讲的母题（每行一个，最多 6 个）','motifs',profile.motifs.join('\n'),'textarea','maxlength="1200"')}
+    ${editField('可以用的真实经历和数字（每行一条）','proof',profile.proof.join('\n'),'textarea','maxlength="6000" placeholder="例如：2026 年带团队做了 X 发布，拿到 Y 结果"')}
+    ${editField('写给谁看','audience',profile.audience,'text','maxlength="200"')}
+    ${editField('不讲什么','avoid',profile.avoid,'text','maxlength="300"')}
+    ${actions('保存档案')}</form>`);
+}
+function ipReplicaForm(item) {
+  openDialog('照 TA 的方式复刻',`<form data-form="ip-replica" data-id="${esc(item.id)}">
+    <p class="subtle">对标：${esc(item.name)}。会先把 TA 的母题对应到你的母题，同一件事出经历、方法、观点三个版本，写出推荐版全文，并从照片库里挑配图。</p>
+    ${editField('这次想讲的事（选填）','topic','','text','maxlength="150" placeholder="留空就从你的档案里挑一条经历出题"')}
+    ${selectField('做成','form',[FORMATS[1],FORMATS[0]],FORMATS[1])}
+    ${editField('补充说明（选填）','brief','','textarea','maxlength="4000" placeholder="具体经过、数字、想表达的态度。"')}
+    ${actions('开始复刻')}</form>`);
+}
+function watchIp() {
+  clearTimeout(ipTimer);
+  ipTimer = setTimeout(async () => {
+    let changed = false;
+    for (const item of data.ipReplicas) {
+      if (!['pending','waiting'].includes(item.status)) continue;
+      try {
+        const result = (await bridge('/jobs/'+item.jobId)).results.replica;
+        if (result.status !== item.status || result.note !== item.note) { Object.assign(item,{status:result.status,text:result.text || '',note:result.note || ''}); changed = true; }
+      } catch { /* the bridge may be offline; the next visit tries again */ }
+    }
+    if (changed) save();
+    const onPane = view.page === 'inspiration' && view.filter === 'benchmark';
+    if (changed && onPane && !dialog.open) render();
+    else if (onPane && data.ipReplicas.some(item => ['pending','waiting'].includes(item.status))) watchIp();
+  },5000);
+}
+const ipText = text => esc(text).replace(/\[照片[:：]\s*([0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12})\]/g,(_, ident) => `</pre><div class="photo-pick">${photoTag(ident)}</div><pre class="script-text replica-text">`);
+
 function originOf(receipt) {
   if (ORIGINS.includes(receipt.origin)) return receipt.origin;
   const source = data.projects.find(item => item.id === receipt.projectId);
@@ -1613,6 +1736,50 @@ document.addEventListener('click', async event => {
       case 'reload-review': fanTrend = null; backupList = null; render(); break;
       case 'library-filter': view.replica = d.mode; render(); break;
       case 'new-note': noteForm(); break;
+      case 'reload-photos': photoStore = null; photoError = ''; render(); break;
+      case 'photo-kind': view.kind = d.kind; render(); break;
+      case 'more-photos': loadPhotos(true); break;
+      case 'sync-photos': {
+        alertUser('正在同步收藏的照片…');
+        const result = await bridge('/warehouse/photos-sync',{});
+        photoStore = null; alertUser(`已同步 ${result.photos} 张`); render(); break;
+      }
+      case 'open-photo': {
+        const item = photoStore?.photos.find(entry => entry.id === d.id);
+        if (item) photoDialog(item);
+        break;
+      }
+      case 'copy-photo': await navigator.clipboard.writeText('[照片:'+d.id+']'); alertUser('已复制编号'); break;
+      case 'hide-photo':
+        await bridge('/warehouse/photos/'+d.id,{hidden:true});
+        photoStore = null; dialog.close(); alertUser('已隐藏，照片本身没有动'); render(); break;
+      case 'reload-ip': ipStore = null; ipError = ''; render(); break;
+      case 'edit-profile': if (ipStore) profileForm(ipStore.profile); break;
+      case 'ip-replica': {
+        const item = ipStore?.benchmarks.find(entry => entry.id === d.id);
+        if (!item) break;
+        if (!ipStore.profile.identity) { alertUser('先写好你的 IP 档案，再复刻。',true); profileForm(ipStore.profile); break; }
+        ipReplicaForm(item);
+        break;
+      }
+      case 'view-ip': {
+        const mine = data.ipReplicas.find(entry => entry.jobId === d.id);
+        if (!mine) break;
+        if (mine.status !== 'done') { alertUser(mine.status === 'waiting' ? '要你先补：'+(mine.note || '材料') : '还在复刻，跟 Claude 说一声「跑复刻」'); break; }
+        openDialog('个人 IP 复刻稿',`<p class="subtle">对标：${esc(mine.benchmark)} · ${esc(mine.form)}${mine.note ? ' · '+esc(mine.note) : ''}</p><pre class="script-text replica-text">${ipText(mine.text)}</pre>
+          <div class="dialog-actions">${btn('复制','copy-ip','ghost',`data-id="${esc(d.id)}"`)}${mine.topicId ? badge('已存为选题',true) : btn('存为选题','ip-topic','primary',`data-id="${esc(d.id)}"`)}</div>`);
+        setTimeout(hydratePhotos,0);
+        break;
+      }
+      case 'copy-ip': await navigator.clipboard.writeText(data.ipReplicas.find(entry => entry.jobId === d.id)?.text || ''); alertUser('已复制'); break;
+      case 'ip-topic': {
+        const mine = data.ipReplicas.find(entry => entry.jobId === d.id);
+        if (!mine || mine.topicId) break;
+        const created = {id:id(),projectId:'',rawIdea:mine.text,title:replicaTitle(mine) || mine.topic,angle:'个人 IP 复刻，对标：'+mine.benchmark,audience:'',format:FORMATS.includes(mine.form) ? mine.form : FORMATS[1],links:[],origin:'工作台产出',time:Date.now()};
+        data.topics.push(created); mine.topicId = created.id;
+        if (save()) { dialog.close(); alertUser('已存进我的选题'); go('inspiration',{filter:'topics'}); }
+        break;
+      }
       case 'note-status':
         await bridge('/warehouse/notes/'+d.id,{status:d.status});
         noteStore = {candidate:null,library:null};
@@ -1878,6 +2045,26 @@ document.addEventListener('submit', async event => {
         const record = {...fields,title,rawIdea,angle:draft.points,audience:current?.audience || draft.audience,links:values.getAll('links').length ? values.getAll('links') : current?.links || [],time:Date.now()};
         if (current) Object.assign(current,record); else data.topics.push({...record,id:id(),projectId:''});
         break;
+      }
+      case 'photo-search': view.q = (fields.q || '').trim(); render(); return;
+      case 'photo-note': {
+        const saved = await bridge('/warehouse/photos/'+form.dataset.id,{note:fields.note || ''});
+        const current = photoStore?.photos.find(entry => entry.id === saved.id);
+        if (current) current.note = saved.note;
+        dialog.close(); alertUser('已保存备注'); render();
+        return;
+      }
+      case 'ip-profile':
+        ipStore.profile = await bridge('/warehouse/profile',fields);
+        dialog.close(); alertUser('档案已保存'); render();
+        return;
+      case 'ip-replica': {
+        const item = ipStore?.benchmarks.find(entry => entry.id === form.dataset.id);
+        if (!item) throw new Error('找不到这个对标，请刷新后再试。');
+        const job = await bridge('/jobs',{kind:'ip-replica',benchmarkId:item.id,topic:fields.topic || '',form:fields.form,brief:fields.brief || ''});
+        data.ipReplicas.push({jobId:job.id,status:'pending',benchmark:item.name,topic:fields.topic || '',form:fields.form,time:Date.now()});
+        save(); dialog.close(); alertUser('已交给 Claude 复刻，跟它说一声「跑复刻」'); render();
+        return;
       }
       case 'manual-note':
         await bridge('/warehouse/note',fields);

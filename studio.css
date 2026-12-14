@@ -357,3 +357,18 @@ dialog::backdrop { background: #24113766; }
 .note-actions { flex: 0 0 auto; justify-content: flex-end; max-width: 260px; }
 .replica-text { max-height: 55vh; overflow: auto; }
 @media (max-width: 700px) { .note-row { flex-direction: column; } .note-actions { max-width: none; justify-content: flex-start; } }
+
+.photo-search { display: flex; gap: 8px; margin: 0 0 14px; }
+.photo-search input { flex: 1; min-width: 0; }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.photo-cell { position: relative; padding: 0; border: 0; border-radius: 8px; overflow: hidden; aspect-ratio: 3 / 4; background: var(--wash); cursor: pointer; }
+.photo-cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-cell:hover img { opacity: .86; }
+.photo-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.photo-note { position: absolute; left: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; }
+.photo-large { display: flex; justify-content: center; background: var(--wash); border-radius: 10px; margin-bottom: 10px; }
+.photo-large img { max-width: 100%; max-height: 56vh; border-radius: 10px; }
+.photo-pick { margin: 6px 0; }
+.photo-pick img { width: 132px; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; background: var(--wash); }
+.photo-missing { min-height: 60px; }
+.ip-persona { margin: 6px 0 4px; }
