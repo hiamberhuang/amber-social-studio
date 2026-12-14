@@ -66,6 +66,7 @@ try {
 function applyDefaults() {
   data.publications ||= [];
   data.accounts ||= [];
+  data.replicas ||= {};
 }
 applyDefaults();
 window.addEventListener('storage', event => {
@@ -124,6 +125,7 @@ function save() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
     storageError = '';
     document.querySelectorAll('[data-save-status]').forEach(el => el.textContent = '已保存到本机');
+    queueBackup();
     return true;
   } catch {
     storageError = '保存失败。请检查浏览器存储空间，并先导出当前文稿。';
@@ -339,7 +341,13 @@ function benchmarkPanel() {
 
 function inspiration() {
   const filter = view.filter || 'topics';
-  const choices = tabs([['topics','我的选题'],['radar','热点雷达'],['benchmark','对标账号']],filter,'data-filter');
+  const choices = tabs([['topics','我的选题'],['candidate','候选'],['library','爆文库'],['radar','热点雷达'],['benchmark','对标账号']],filter,'data-filter');
+  if (filter === 'candidate') {
+    return head('选题库','采集回来的高互动笔记先到这里。留下值得学的，其余的划掉。') + choices + candidatePanel();
+  }
+  if (filter === 'library') {
+    return head('选题库','收下来的好内容。挑一篇复刻成自己的选题。',btn('＋ 手动收录','new-note','primary')) + choices + libraryPanel();
+  }
   if (filter === 'topics') {
     return head('选题库','有想法先说出来存下，想做的时候一键开始制作。',btn('＋ 记一个灵感','new-topic','primary')) + choices + topics();
   }
@@ -375,6 +383,151 @@ function topics() {
       ${section('视频选题',list(FORMATS[0]) || empty('还没有视频选题。'))}
       ${section('图文选题',list(FORMATS[1]) || empty('还没有图文选题。'))}
     </div>`;
+}
+
+const ORIGINS = ['原创','工作台产出','商单'];
+const figure = value => value === null || value === undefined ? '—' : Number(value).toLocaleString('zh-CN');
+let noteStore = {candidate:null,library:null}, noteError = '', noteLoading = '', replicaTimer = 0, backupTimer = 0, backupList = null, fanTrend = null;
+
+async function bridge(path, body) {
+  const response = await fetch(BRIDGE_URL+path,body === undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || '本机服务没有响应');
+  return result;
+}
+async function loadNotes(status, force) {
+  if (noteLoading === status || (noteStore[status] && !force)) return;
+  noteLoading = status;
+  try { noteStore[status] = await bridge('/warehouse/notes?status='+status); noteError = ''; }
+  catch { noteStore[status] = null; noteError = 'offline'; }
+  noteLoading = '';
+  if (view.page === 'inspiration' && view.filter === status && !dialog.open) render();
+}
+function notePanel(status) {
+  if (noteError) return section(status === 'library' ? '爆文库' : '候选',empty('连不上本机服务，暂时读不到数仓。',btn('重试','reload-notes','small')));
+  if (!noteStore[status]) { loadNotes(status); return section(status === 'library' ? '爆文库' : '候选','<p class="subtle">正在读取…</p>'); }
+  return '';
+}
+function noteCard(note, tail) {
+  const link = safeLink(note.url);
+  const ratio = note.likes && note.saves != null ? (note.saves / note.likes).toFixed(2) : '';
+  const facts = [note.author,note.published,note.kind === 'video' ? '视频' : note.kind === 'image' ? '图文' : '',
+    note.keywords?.length ? '关键词：'+note.keywords.join('、') : '',note.source].filter(Boolean).join(' · ');
+  return `<div class="row note-row"><div class="row-main">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${esc(note.title)}</a>` : `<strong>${esc(note.title)}</strong>`}
+    <small>${esc(facts)}</small>
+    <div class="creator-data"><span>赞 ${figure(note.likes)}</span><span>藏 ${figure(note.saves)}</span><span>评 ${figure(note.comments)}</span>${ratio ? `<span>藏赞比 ${ratio}</span>` : ''}<strong class="growth-value">评分 ${figure(note.score)}</strong></div>
+    </div><div class="actions note-actions">${tail}</div></div>`;
+}
+function candidatePanel() {
+  const waiting = notePanel('candidate');
+  if (waiting) return waiting;
+  const {notes,counts,batches,floor} = noteStore.candidate;
+  const latest = batches[0];
+  const basis = latest ? `<p class="subtle">最近一批 ${esc(latest.day)} · ${esc(latest.source || '')}${latest.keywords.length ? ' · 关键词「'+esc(latest.keywords.join('、'))+'」' : ''}：采集 ${latest.collected} → 新增 ${latest.fresh} → 剔除 ${latest.filtered} → 进候选 ${latest.kept}</p>
+    <p class="subtle">选稿依据：${esc(latest.rule || '')}。已剔除的 ${counts.rejected || 0} 条仍留在数仓里，没有删除。</p>` :
+    `<p class="subtle">入选门槛：赞藏不低于 ${floor}，剔除软文和招募。</p>`;
+  const rows = notes.map(note => noteCard(note,btn('加入爆文库','note-status','small primary',`data-id="${esc(note.id)}" data-status="library"`)+btn('不要','note-status','small ghost',`data-id="${esc(note.id)}" data-status="rejected"`))).join('');
+  return section('候选池',basis+(rows || empty('候选池是空的。跟 Claude 说「跑采集」，会按你的赛道关键词采一批高互动笔记进来。')),badge((counts.candidate || 0)+' 条',true));
+}
+function libraryPanel() {
+  const waiting = notePanel('library');
+  if (waiting) return waiting;
+  const all = noteStore.library.notes;
+  const mode = view.replica || 'all';
+  const state = note => data.replicas[note.id]?.status === 'done' || note.replica === 'done' ? 'done' : data.replicas[note.id] || note.replica === 'queued' ? 'queued' : 'none';
+  const shown = all.filter(note => mode === 'all' || (mode === 'done') === (state(note) === 'done'));
+  const rows = shown.map(note => {
+    const current = state(note), mine = data.replicas[note.id];
+    const action = current === 'done' && mine?.text ? btn('看复刻稿','view-replica','small primary',`data-id="${esc(note.id)}"`) :
+      current === 'queued' ? badge(mine?.status === 'waiting' ? '等你确认' : '复刻中',true) :
+      btn('复刻成选题','replica-note','small primary',`data-id="${esc(note.id)}"`);
+    return noteCard(note,badge(current === 'done' ? '已复刻' : '未复刻',current !== 'done')+action+btn('移出','note-status','small ghost',`data-id="${esc(note.id)}" data-status="candidate"`));
+  }).join('');
+  if (Object.values(data.replicas).some(item => ['pending','waiting'].includes(item.status))) watchReplicas();
+  const filter = `<div class="tabs">${[['all','全部 '+all.length],['none','未复刻 '+all.filter(note => state(note) !== 'done').length],['done','已复刻 '+all.filter(note => state(note) === 'done').length]]
+    .map(([key,label]) => `<button class="tab ${key === mode ? 'active' : ''}" aria-pressed="${key === mode}" data-action="library-filter" data-mode="${key}">${label}</button>`).join('')}</div>`;
+  return section('我的内容参考',filter+(rows || empty(all.length ? '这个筛选下没有笔记。' : '还没有收录。从「候选」里挑，或点右上角手动收录一篇。')));
+}
+function noteForm() {
+  openDialog('手动收录一篇',`<form data-form="manual-note">
+    ${editField('标题','title','','text','required maxlength="120"')}
+    ${editField('原文链接','url','','url','placeholder="https://"')}
+    <div class="columns">${editField('作者','author','')}${editField('发布日期','published','','date')}</div>
+    <div class="columns">${editField('点赞','likes','','number','min="0"')}${editField('收藏','saves','','number','min="0"')}${editField('评论','comments','','number','min="0"')}</div>
+    ${editField('正文（复刻时会用到）','body','','textarea','maxlength="8000"')}
+    <p class="subtle">数字按你看到的填，没有的留空。</p>${actions('收录')}</form>`);
+}
+function replicaForm(note) {
+  openDialog('复刻成选题',`<form data-form="replica" data-id="${esc(note.id)}">
+    <p class="subtle">参考：${esc(note.title)}。会拆出它的标题公式、正文结构和每一屏画面，再用你的观点重写一篇，不照抄原文。</p>
+    ${editField('你想讲什么（选填）','brief','','textarea','maxlength="4000" placeholder="你的观点、亲身案例或要带的产品。留空就按账号定位来写。"')}
+    ${actions('开始复刻')}</form>`);
+}
+function watchReplicas() {
+  clearTimeout(replicaTimer);
+  replicaTimer = setTimeout(async () => {
+    let changed = false;
+    for (const [noteId,item] of Object.entries(data.replicas)) {
+      if (!['pending','waiting'].includes(item.status)) continue;
+      try {
+        const result = (await bridge('/jobs/'+item.jobId)).results.replica;
+        if (result.status !== item.status || result.note !== item.note) { Object.assign(item,{status:result.status,text:result.text || '',note:result.note || ''}); changed = true; }
+      } catch { /* the bridge may be offline; the next visit tries again */ }
+    }
+    if (changed) { save(); noteStore.library = null; }
+    const onPane = view.page === 'inspiration' && view.filter === 'library';
+    if (changed && onPane && !dialog.open) render();
+    else if (onPane && Object.values(data.replicas).some(item => ['pending','waiting'].includes(item.status))) watchReplicas();
+  },5000);
+}
+function replicaTitle(item) {
+  const found = (item.text || '').match(/【标题备选】[\s\S]*?(?:\d[.、)]\s*|[-•]\s*)([^\n]+)/);
+  return (found ? found[1] : item.title || '').replace(/[「」"“”]/g,'').trim().slice(0,52);
+}
+function originOf(receipt) {
+  if (ORIGINS.includes(receipt.origin)) return receipt.origin;
+  const source = data.projects.find(item => item.id === receipt.projectId);
+  return source?.projectKind === '商单' ? '商单' : source?.origin === '工作台产出' ? '工作台产出' : '原创';
+}
+function originTable(list) {
+  const mean = (items,key) => { const values = items.map(item => item.metrics?.[key]).filter(Number.isInteger); return values.length ? Math.round(values.reduce((a,b) => a+b,0) / values.length) : null; };
+  const rows = ORIGINS.map(origin => {
+    const items = list.filter(item => originOf(item) === origin);
+    const measured = items.filter(item => METRIC_FIELDS.some(([key]) => Number.isInteger(item.metrics?.[key])));
+    return `<tr><th scope="row">${origin}</th><td>${items.length}</td><td>${measured.length}</td><td>${figure(mean(measured,'likes'))}</td><td>${figure(mean(measured,'saves'))}</td><td>${figure(mean(measured,'comments'))}</td></tr>`;
+  }).join('');
+  return `<div class="table-scroll"><table class="review-table"><thead><tr><th scope="col">内容来源</th><th scope="col">已发布</th><th scope="col">有数据</th><th scope="col">均赞</th><th scope="col">均藏</th><th scope="col">均评</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="subtle">均值只算录入了数据的作品。工作台产出指从爆文库复刻出来的选题。</p>`;
+}
+async function loadReviewExtras(force) {
+  if (fanTrend && backupList && !force) return;
+  try { [fanTrend,backupList] = await Promise.all([bridge('/warehouse/accounts'),bridge('/warehouse/backups')]); }
+  catch { fanTrend = {offline:true,accounts:[]}; backupList = {backups:[]}; }
+  if (view.page === 'review' && !dialog.open) render();
+}
+function fanSection() {
+  if (!fanTrend) { loadReviewExtras(); return section('账号粉丝走势','<p class="subtle">正在读取…</p>'); }
+  if (fanTrend.offline) return section('账号粉丝走势',empty('连不上本机服务，暂时读不到数仓。',btn('重试','reload-review','small')));
+  const rows = fanTrend.accounts.map(item => {
+    const points = item.points.filter(point => point.fans != null), first = points[0], last = points.at(-1);
+    const gain = points.length > 1 ? last.fans-first.fans : null;
+    return `<tr><th scope="row">${esc(item.nickname || '未命名')}<small>${esc(LINK_NAMES[item.platform] || item.platform)}</small></th><td>${figure(last?.fans)}</td>
+      <td>${gain === null ? '—' : (gain >= 0 ? '+' : '')+gain.toLocaleString('zh-CN')}</td><td>${esc(first?.day || '—')}</td><td>${item.points.length}</td></tr>`;
+  }).join('');
+  return section('账号粉丝走势',rows ? `<div class="table-scroll"><table class="review-table"><thead><tr><th scope="col">账号</th><th scope="col">最新粉丝</th><th scope="col">较首次记录</th><th scope="col">首次记录</th><th scope="col">记录天数</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="subtle">每次打开账号管理会记一次当天的粉丝数，存在本机数仓里。</p>` : empty('还没有记录。打开一次账号管理就会开始记。'));
+}
+function backupSection() {
+  if (!backupList) return '';
+  const rows = backupList.backups.slice(0,7).map(item => row(item.day.replace('-shrunk','（内容骤减，单独留存）'),
+    `选题 ${item.summary.topics} · 项目 ${item.summary.projects} · 素材 ${item.summary.records} · 发布记录 ${item.summary.publications} · ${new Date(item.savedAt*1000).toLocaleString('zh-CN',{hour12:false})}`,
+    'restore-backup',`data-day="${esc(item.day)}"`,btn('恢复到这一份','restore-backup','small',`data-day="${esc(item.day)}"`))).join('');
+  return section('本机备份',rows || empty('还没有备份。在正式地址使用时，每次保存后会自动备份一份到本机数仓。'));
+}
+function queueBackup() {
+  if (location.hostname !== 'hiamberhuang.github.io' || !(data.topics.length || data.projects.length)) return;
+  clearTimeout(backupTimer);
+  backupTimer = setTimeout(() => bridge('/warehouse/backup',data).then(() => { backupList = null; }).catch(() => {}),15000);
 }
 
 function scriptSegments(text) {
@@ -686,18 +839,20 @@ function review() {
     <tbody>${ordered.map(item => {
       const name = data.projects.find(p => p.id === item.projectId)?.title || '已归档作品';
       return `<tr><th scope="row"><a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>
-        <small>${esc(item.platform)} · ${esc(item.publishedDate)} 发布</small>${item.insight ? `<small>${esc(item.insight)}</small>` : ''}</th>
+        <small>${esc(item.platform)} · ${esc(item.publishedDate)} 发布 · ${originOf(item)}</small>${item.insight ? `<small>${esc(item.insight)}</small>` : ''}</th>
         ${METRIC_FIELDS.map(([key]) => `<td>${displayedNumber(item.metrics?.[key])}</td>`).join('')}
         <td>${esc(item.observedAt || '—')}</td><td>${btn('录入数据','edit-review','small',`data-id="${esc(item.id)}"`)}</td></tr>`;
     }).join('')}</tbody></table></div>` : empty('先在账号管理里记录一条已发布作品。',btn('打开账号管理','open-matrix','small'));
   return head('数据复盘','按平台记录作品表现，留下值得复用的做法。') + summary +
-    section('作品表现',table,selectField('筛选平台','reviewPlatform',['全部平台',...PLATFORMS],filter,'id="review-platform"'));
+    section('作品表现',table,selectField('筛选平台','reviewPlatform',['全部平台',...PLATFORMS],filter,'id="review-platform"')) +
+    `<div class="production-list">${section('原创、工作台产出、商单对比',originTable(all))}${fanSection()}${backupSection()}</div>`;
 }
 
 function reviewForm(receipt) {
   openDialog('录入复盘数据',`<form data-form="review" data-id="${esc(receipt.id)}">
     ${editField('数据统计日期','observedAt',receipt.observedAt || todayKey(),'date',`required min="${esc(receipt.publishedDate)}" max="${todayKey()}"`)}
     <div class="columns">${METRIC_FIELDS.map(([key,label]) => editField(label,key,receipt.metrics?.[key],'number','min="0" step="1"')).join('')}</div>
+    ${selectField('内容来源','origin',ORIGINS,originOf(receipt))}
     ${editField('复盘笔记与下一步','insight',receipt.insight,'textarea')}
     <p class="subtle">按平台后台口径填写，缺失的指标可留空。</p>
     ${actions('保存复盘')}</form>`);
@@ -987,6 +1142,7 @@ function createProject(fields, topic) {
     caption: '', postTitle: '', fileIds: [], assetIds: [...(topic?.links || [])],
     checks: [], variants: [], time: Date.now()
   };
+  if (topic?.origin) item.origin = topic.origin;
   if (!topic && fields.rawIdea) {
     item.script = fields.rawIdea;
     item.outline = fields.outline || '';
@@ -1453,6 +1609,44 @@ document.addEventListener('click', async event => {
         openDialog('新建',`<div class="stack">${btn('发一条视频','new-project','primary','data-format="视频笔记"')}${btn('发一篇图文','new-project','','data-format="图文笔记"')}${btn('记一个灵感','new-topic')}
           <details class="topic-details"><summary>存素材</summary><div class="stack">${btn('添加个人素材','new-record','', 'data-kind="personal"')}${btn('录入客户 brief','new-record','', 'data-kind="brief"')}${btn('添加对标作品','new-record','', 'data-kind="benchmark"')}${btn('收集大众情绪','new-record','', 'data-kind="trend"')}</div></details></div>`);
         break;
+      case 'reload-notes': noteStore = {candidate:null,library:null}; noteError = ''; render(); break;
+      case 'reload-review': fanTrend = null; backupList = null; render(); break;
+      case 'library-filter': view.replica = d.mode; render(); break;
+      case 'new-note': noteForm(); break;
+      case 'note-status':
+        await bridge('/warehouse/notes/'+d.id,{status:d.status});
+        noteStore = {candidate:null,library:null};
+        alertUser(d.status === 'library' ? '已加入爆文库' : d.status === 'rejected' ? '已划掉，数仓里仍留着' : '已移回候选');
+        render(); break;
+      case 'replica-note': {
+        const note = noteStore.library?.notes.find(entry => entry.id === d.id);
+        if (note) replicaForm(note);
+        break;
+      }
+      case 'view-replica': {
+        const mine = data.replicas[d.id];
+        if (!mine) break;
+        openDialog('复刻稿',`<p class="subtle">参考：${esc(mine.title)}${mine.note ? ' · '+esc(mine.note) : ''}</p><pre class="script-text replica-text">${esc(mine.text)}</pre>
+          <div class="dialog-actions">${btn('复制','copy-replica','ghost',`data-id="${esc(d.id)}"`)}${mine.topicId ? badge('已存为选题',true) : btn('存为图文选题','replica-topic','',`data-id="${esc(d.id)}" data-format="${FORMATS[1]}"`)+btn('存为视频选题','replica-topic','primary',`data-id="${esc(d.id)}" data-format="${FORMATS[0]}"`)}</div>`);
+        break;
+      }
+      case 'copy-replica': await navigator.clipboard.writeText(data.replicas[d.id]?.text || ''); alertUser('已复制'); break;
+      case 'replica-topic': {
+        const mine = data.replicas[d.id];
+        if (!mine || mine.topicId) break;
+        const created = {id:id(),projectId:'',rawIdea:mine.text,title:replicaTitle(mine),angle:'复刻自：'+mine.title,audience:'',format:FORMATS.includes(d.format) ? d.format : FORMATS[0],links:[],origin:'工作台产出',sourceNote:{id:d.id,title:mine.title,url:mine.url || ''},time:Date.now()};
+        data.topics.push(created); mine.topicId = created.id;
+        if (save()) { dialog.close(); alertUser('已存进我的选题'); go('inspiration',{filter:'topics'}); }
+        break;
+      }
+      case 'restore-backup': {
+        const picked = backupList?.backups.find(entry => entry.day === d.day);
+        if (!picked || !confirm(`用 ${picked.day} 的备份替换当前内容？\n备份里有选题 ${picked.summary.topics} 条、项目 ${picked.summary.projects} 个。当前页面上的内容会被覆盖。`)) break;
+        data = (await bridge('/warehouse/backup/'+d.day)).state;
+        applyDefaults();
+        if (save()) { alertUser('已恢复'); render(); }
+        break;
+      }
       case 'save-weekly': {
         const entry = weeklyFeed?.[d.group]?.[Number(d.index)];
         if (entry) recordForm('trend',{title:entry.title,url:entry.url,notes:entry.detail,sourceName:'其他'});
@@ -1685,6 +1879,20 @@ document.addEventListener('submit', async event => {
         if (current) Object.assign(current,record); else data.topics.push({...record,id:id(),projectId:''});
         break;
       }
+      case 'manual-note':
+        await bridge('/warehouse/note',fields);
+        noteStore.library = null; dialog.close(); alertUser('已收进爆文库'); render();
+        return;
+      case 'replica': {
+        const note = noteStore.library?.notes.find(entry => entry.id === form.dataset.id);
+        if (!note) throw new Error('找不到这篇笔记，请刷新后再试。');
+        const job = await bridge('/jobs',{kind:'replica',noteId:note.id,brief:fields.brief || ''});
+        data.replicas[note.id] = {jobId:job.id,status:'pending',title:note.title,url:note.url || '',brief:fields.brief || '',time:Date.now()};
+        save(); noteStore.library = null; dialog.close();
+        alertUser('已交给 Claude 复刻，跟它说一声「跑复刻」');
+        render();
+        return;
+      }
       case 'topic-quick': {
         if (topicRecognition) throw new Error('请先结束口述，再保存。');
         const rawIdea = (fields.rawIdea || '').trim();
@@ -1788,7 +1996,7 @@ document.addEventListener('submit', async event => {
           if (value !== null && (!Number.isSafeInteger(value) || value < 0)) throw new Error('指标应为非负整数，缺失数据可留空。');
           metrics[key] = value;
         }
-        Object.assign(current,{observedAt:fields.observedAt,insight:fields.insight.trim(),metrics});
+        Object.assign(current,{observedAt:fields.observedAt,insight:fields.insight.trim(),metrics,origin:ORIGINS.includes(fields.origin) ? fields.origin : originOf(current)});
         break;
       }
       case 'link-assets': {

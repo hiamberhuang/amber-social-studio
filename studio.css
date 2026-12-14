@@ -349,3 +349,11 @@ dialog::backdrop { background: #24113766; }
 .matrix-row .row-main small { display: block; }
 
 .account-row img.avatar { object-fit: cover; }
+
+.note-row { align-items: flex-start; }
+.note-row .row-main { flex: 1; }
+.note-row .row-main > a { font-weight: 700; color: inherit; text-decoration: none; }
+.note-row .row-main > a:hover { text-decoration: underline; }
+.note-actions { flex: 0 0 auto; justify-content: flex-end; max-width: 260px; }
+.replica-text { max-height: 55vh; overflow: auto; }
+@media (max-width: 700px) { .note-row { flex-direction: column; } .note-actions { max-width: none; justify-content: flex-start; } }
