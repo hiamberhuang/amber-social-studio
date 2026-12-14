@@ -212,7 +212,7 @@ async function loadDesk() {
     ipStore = ip;
   } catch { deskStore = {offline:true}; }
   deskLoading = false;
-  if (view.page === 'desk' && !dialog.open) render();
+  if (['desk','matrix'].includes(view.page) && !dialog.open) render();
 }
 function desk() {
   if (!deskStore) loadDesk();
@@ -680,7 +680,7 @@ async function loadReviewExtras(force) {
   if (fanTrend && backupList && !force) return;
   try { [fanTrend,backupList] = await Promise.all([bridge('/warehouse/accounts'),bridge('/warehouse/backups')]); }
   catch { fanTrend = {offline:true,accounts:[]}; backupList = {backups:[]}; }
-  if (view.page === 'review' && !dialog.open) render();
+  if (['review','matrix'].includes(view.page) && !dialog.open) render();
 }
 function fanSection() {
   if (!fanTrend) { loadReviewExtras(); return section('账号粉丝走势','<p class="subtle">正在读取…</p>'); }
@@ -962,7 +962,7 @@ function accountForm(item = {}) {
 
 function matrix() {
   const p = matrixProject();
-  const introduction = head('账号管理','一份内容，按各平台的限制改成各自的版本；发布由你在平台上完成，发完回填链接。',btn('＋ 添加账号','new-account','primary')) + accountCards() + '<h2 class="block-title">多平台发布</h2>';
+  const introduction = head('账号管理','一份内容，按各平台的限制改成各自的版本；发布由你在平台上完成，发完回填链接。',btn('＋ 添加账号','new-account','primary')) + diagnosisSection() + accountCards() + '<h2 class="block-title">多平台发布</h2>';
   if (!p) return introduction + section('发布准备',empty('还没有内容项目，写完一条再来分发。',btn('发一条','new-project','primary')));
   const picked = new Set(p.matrixTargets || ['小红书']);
   const shown = PLATFORMS.filter(platform => picked.has(platform) || savedPublication(p.id,platform) || p.variants.some(item => item.platform === platform));
@@ -1082,12 +1082,92 @@ function detailPane(p) {
       ${editField('发布标题','postTitle',p.postTitle,'text',auto('postTitle'))}
       ${editField('笔记正文','caption',p.caption,'textarea',auto('caption')+' class="tall"')}
     </form>`,btn('复制正文','copy-caption','small'))}</div>
-    <div class="stack">${video ? variantsPane(p) : section('制作清单',checklist(p),btn('添加事项','new-check','small'))+coverSection(p)}</div></div>`;
+    <div class="stack">${video ? variantsPane(p) : section('制作清单',checklist(p),btn('添加事项','new-check','small'))+reviewSection(p)+coverSection(p)}</div></div>`;
 }
 
 function coverSection(p) {
   return section('封面',`<div class="preview cover"><strong data-preview="cover">${esc(p.cover || '封面主标题')}</strong><p data-preview="coverSub">${esc(p.coverSub)}</p></div>
     <form style="margin-top:14px">${editField('封面主标题','cover',p.cover,'text',auto('cover'))}${editField('副标题','coverSub',p.coverSub,'text',auto('coverSub'))}</form>`,btn('下载 PNG','cover-download','small'));
+}
+
+const REVIEW_ITEMS = [['标题与正文','像我说的话，信息完整'],['图片与文字对应','逐张看，封面是我自己的照片或自己做的图'],
+  ['时间、数字与事实','只写真实发生的事，数字能说出出处'],['发布说明与标签','AI 生成、商单合作等标注保留，标签不堆砌']];
+const VERDICTS = ['可直接用','需调整','不采用'];
+function reviewSection(p) {
+  const saved = p.selfReview || {checks:[],verdict:'',note:''};
+  const done = REVIEW_ITEMS.filter((_, index) => saved.checks[index]).length + (saved.verdict ? 1 : 0);
+  return section('发布前审核',`<form data-form="self-review" class="self-review">
+    ${REVIEW_ITEMS.map(([title,hint],index) => `<label class="review-item"><input type="checkbox" name="c${index}" ${checked(saved.checks[index])}><span><strong>${index+1}　${title}</strong><small>${hint}</small></span></label>`).join('')}
+    <div class="review-item review-last"><span><strong>5　这篇我怎么看</strong><small>写一句优化意见。下一次复刻会先读它。</small></span></div>
+    <input name="note" value="${esc(saved.note)}" maxlength="200" placeholder="例如：开头太慢，下次第一句就给结论" aria-label="优化意见">
+    <div class="verdicts">${VERDICTS.map(item => `<label><input type="radio" name="verdict" value="${item}" ${checked(saved.verdict === item)} required>${item}</label>`).join('')}</div>
+    <div class="actions"><button type="submit" class="button small primary">提交审核</button>${saved.time ? `<span class="subtle">上次审核 ${esc(new Date(saved.time).toLocaleDateString('zh-CN'))} · ${esc(saved.verdict)}</span>` : ''}</div></form>`,badge(done+' / 5',done < 5));
+}
+const reviewNotes = () => newest(data.projects.filter(item => item.selfReview?.note).map(item => ({...item,time:item.selfReview.time}))).slice(0,5)
+  .map(item => `- 《${item.title}》（${item.selfReview.verdict}）：${item.selfReview.note}`).join('\n');
+const withReviewNotes = brief => { const notes = reviewNotes(); return notes ? (brief ? brief+'\n\n' : '')+'【最近的审稿意见】\n'+notes : brief; };
+
+// ---- 账号诊断：只用工作台里已有的数据，不联网 ----
+function diagnosisFacts() {
+  const live = deskStore && !deskStore.offline, profile = live ? deskStore.profile : null;
+  const today = todayKey(), dayGap = date => Math.round((Date.parse(today)-Date.parse(date))/864e5);
+  const posts = data.publications.filter(item => item.publishedDate), recent = posts.filter(item => dayGap(item.publishedDate) <= 30);
+  const last = posts.map(item => item.publishedDate).sort().pop();
+  const measured = posts.filter(item => Number.isInteger(item.metrics?.likes));
+  const mean = (items,key) => { const values = items.map(item => item.metrics?.[key]).filter(Number.isInteger); return values.length ? Math.round(values.reduce((a,b) => a+b,0)/values.length) : null; };
+  const byOrigin = ORIGINS.map(origin => { const items = measured.filter(item => originOf(item) === origin); return {origin,count:items.length,likes:mean(items,'likes'),saves:mean(items,'saves')}; });
+  const best = [...measured].sort((a,b) => (b.metrics.likes+(b.metrics.saves || 0))-(a.metrics.likes+(a.metrics.saves || 0)))[0];
+  const bestTitle = best ? data.projects.find(item => item.id === best.projectId)?.title || best.title || '' : '';
+  const fans = (fanTrend?.accounts || []).map(item => { const points = item.points.filter(point => point.fans != null); return {name:item.nickname,platform:LINK_NAMES[item.platform] || item.platform,fans:points.at(-1)?.fans,gain:points.length > 1 ? points.at(-1).fans-points[0].fans : null,since:points[0]?.day}; }).filter(item => item.fans != null);
+  const reviews = data.projects.filter(item => item.selfReview?.verdict);
+  return {live,profile,benchmarks:live ? deskStore.benchmarks : null,candidates:live ? deskStore.counts.candidate || 0 : null,library:live ? deskStore.counts.library || 0 : null,
+    posts:posts.length,recent:recent.length,lastGap:last ? dayGap(last) : null,measured:measured.length,likes:mean(measured,'likes'),saves:mean(measured,'saves'),byOrigin,bestTitle,
+    bestLikes:best?.metrics.likes ?? null,fans,waitingReview:data.projects.filter(item => item.status === '待审核').length,
+    verdicts:VERDICTS.map(item => [item,reviews.filter(entry => entry.selfReview.verdict === item).length]),notes:reviewNotes()};
+}
+function diagnosisRows(f) {
+  const rows = [];
+  const add = (area,ok,finding,next,page,filter) => rows.push({area,ok,finding,next,page,filter});
+  if (!f.live) add('定位',false,'本机服务没连上，读不到 IP 档案和对标。','启动本机服务后重试','','');
+  else if (!f.profile.identity) add('定位',false,'还没写身份句。对标账号都有一句能重复的身份句，你的内容现在没有锚点。','去写 IP 档案','inspiration','benchmark');
+  else add('定位',f.profile.motifs.length >= 2 && f.profile.proof.length >= 5,`身份句：${f.profile.identity}。母题 ${f.profile.motifs.length} 个，可用经历 ${f.profile.proof.length} 条${f.profile.motifs.length < 2 || f.profile.proof.length < 5 ? '，偏少：母题至少 2 个、经历至少 5 条，复刻才有东西可写' : ''}。`,'补档案','inspiration','benchmark');
+  add('节奏',f.recent >= 4 && f.lastGap !== null && f.lastGap <= 10,f.posts ? `近 30 天登记发布 ${f.recent} 条，最近一条在 ${f.lastGap} 天前。${f.recent < 4 ? '少于每周 1 条，爆款后也接不上后续。' : ''}` : '还没有登记过发布记录，节奏无从判断。',f.posts ? '去排期' : '去登记发布','home','');
+  if (f.measured < 5) add('数据',false,`录了数据的作品只有 ${f.measured} 条，不够下结论。先把已发布作品的赞藏评回填。`,'去回填','review','');
+  else {
+    const mine = f.byOrigin.find(item => item.origin === '原创'), made = f.byOrigin.find(item => item.origin === '工作台产出');
+    const compare = mine.count >= 3 && made.count >= 3 ? `原创均赞 ${mine.likes}，复刻产出均赞 ${made.likes}。` : '原创和复刻各自不足 3 条，暂不比较。';
+    add('数据',true,`${f.measured} 条有数据：均赞 ${f.likes}、均藏 ${f.saves ?? '—'}${f.likes && f.saves != null ? '，藏赞比 '+(f.saves/f.likes).toFixed(2) : ''}。表现最好的是《${f.bestTitle}》（赞 ${f.bestLikes}）。${compare}`,'看复盘','review','');
+  }
+  if (f.fans.length) { const main = [...f.fans].sort((a,b) => b.fans-a.fans)[0]; add('粉丝',main.gain === null || main.gain >= 0,`${main.platform}「${main.name}」${main.fans.toLocaleString('zh-CN')} 粉${main.gain === null ? '，只有一天的记录，还看不出走势' : `，自 ${main.since} 起 ${main.gain >= 0 ? '+' : ''}${main.gain}`}。`,'看走势','review',''); }
+  if (f.live) add('选题储备',f.candidates <= 30 && f.library >= 5,`候选 ${f.candidates} 条待筛，爆文库 ${f.library} 条，对标蒸馏 ${f.benchmarks} 个。${f.candidates > 30 ? '候选积压，先筛一轮。' : ''}${f.library < 5 ? '爆文库不到 5 条，复刻没有参考。' : ''}`,'筛候选','inspiration','candidate');
+  const reviewed = f.verdicts.reduce((sum,[,count]) => sum+count,0);
+  add('审稿',f.waitingReview === 0 && reviewed > 0,reviewed ? `审过 ${reviewed} 篇：${f.verdicts.map(([name,count]) => name+' '+count).join('、')}。${f.waitingReview ? f.waitingReview+' 篇还在待审核。' : ''}` : '还没有用过发布前审核。每篇过一遍 5 项清单，意见会带进下一次复刻。','去内容生产','production','');
+  return rows;
+}
+function diagnosisSection() {
+  if (!deskStore) loadDesk();
+  if (!fanTrend) loadReviewExtras();
+  const rows = diagnosisRows(diagnosisFacts());
+  const todo = rows.filter(item => !item.ok).length;
+  const report = data.diagnosis;
+  if (report && ['pending','waiting'].includes(report.status)) watchDiagnosis();
+  const deep = report?.status === 'done' ? btn('看深度诊断','view-diagnosis','small primary') : report && report.status !== 'error' ? badge('深度诊断进行中',true) : '';
+  return section('账号诊断',rows.map(item => `<div class="row note-row"><div class="row-main"><strong>${esc(item.area)}</strong><small>${esc(item.finding)}</small></div>
+    <div class="actions note-actions">${badge(item.ok ? '正常' : '要处理',item.ok)}${item.page ? btn(item.next,'goto','small',`data-page="${item.page}" data-to="${item.filter}"`) : ''}</div></div>`).join('') +
+    `<p class="subtle">只根据工作台里已有的记录判断，不联网。数据不够的地方会直接说不够。</p><div class="actions">${deep}${btn(report?.status === 'done' ? '重新诊断' : '让 Claude 写深度诊断','ask-diagnosis','small')}</div>`,badge(todo ? todo+' 项要处理' : '都正常',!todo));
+}
+let diagnosisTimer = 0;
+function watchDiagnosis() {
+  clearTimeout(diagnosisTimer);
+  diagnosisTimer = setTimeout(async () => {
+    const report = data.diagnosis;
+    if (!report || !['pending','waiting'].includes(report.status)) return;
+    try {
+      const result = (await bridge('/jobs/'+report.jobId)).results.report;
+      if (result.status !== report.status) { Object.assign(report,{status:result.status,text:result.text || '',note:result.note || ''}); save(); if (view.page === 'matrix' && !dialog.open) render(); return; }
+    } catch { /* the bridge may be offline */ }
+    if (view.page === 'matrix') watchDiagnosis();
+  },5000);
 }
 
 function checklist(p) {
@@ -1107,7 +1187,7 @@ function recordPane(p) {
   return `<div class="editor-grid"><div class="stack">
     ${section('提词稿',lines.length ? `<pre class="script-text prompter">${esc(lines.join('\n\n'))}</pre>` : empty('分镜脚本定下来后，口播稿会汇总在这里，方便照着录。'),lines.length ? btn('复制','copy-prompter','small') : '')}
     ${filesSection(p,'录完把口播原片和录屏放到这里。')}</div>
-    <div class="stack">${section('制作清单',checklist(p),btn('添加事项','new-check','small'))}</div></div>`;
+    <div class="stack">${section('制作清单',checklist(p),btn('添加事项','new-check','small'))+reviewSection(p)}</div></div>`;
 }
 function editPane(p) {
   return `<div class="editor-grid"><div class="stack">${filesSection(p,'剪好的成片放这里，并设为成片。')}${linkedSection(p)}</div>
@@ -1134,7 +1214,7 @@ function productionPane(p) {
       <p class="subtle" data-save-status>自动保存到本机</p></form>`) : ''}
     ${filesSection(p,'可添加图片或截图。')}</div>
     <div class="stack">${linkedSection(p)}
-    ${section('制作清单',checklist(p),btn('添加事项','new-check','small'))}</div></div>`;
+    ${section('制作清单',checklist(p),btn('添加事项','new-check','small'))+reviewSection(p)}</div></div>`;
 }
 
 function isVideoFile(file) {
@@ -1790,6 +1870,15 @@ document.addEventListener('click', async event => {
       case 'reload-review': fanTrend = null; backupList = null; render(); break;
       case 'library-filter': view.replica = d.mode; render(); break;
       case 'new-note': noteForm(); break;
+      case 'ask-diagnosis': {
+        const facts = diagnosisFacts();
+        const job = await bridge('/jobs',{kind:'diagnosis',facts:JSON.stringify({...facts,rows:diagnosisRows(facts)})});
+        data.diagnosis = {jobId:job.id,status:'pending',time:Date.now()};
+        save(); alertUser('已交给 Claude，跟它说一声「跑诊断」'); render(); break;
+      }
+      case 'view-diagnosis':
+        openDialog('深度诊断',`<p class="subtle">${esc(new Date(data.diagnosis.time).toLocaleDateString('zh-CN'))} 生成</p><pre class="script-text replica-text">${esc(data.diagnosis.text)}</pre>`);
+        break;
       case 'goto': go(d.page,{filter:d.to || ''}); break;
       case 'reload-desk': deskStore = null; render(); break;
       case 'reload-photos': photoStore = null; photoError = ''; render(); break;
@@ -2102,6 +2191,16 @@ document.addEventListener('submit', async event => {
         if (current) Object.assign(current,record); else data.topics.push({...record,id:id(),projectId:''});
         break;
       }
+      case 'self-review': {
+        const p = project();
+        if (!p) throw new Error('找不到这个项目。');
+        const checks = REVIEW_ITEMS.map((_, index) => values.get('c'+index) === 'on');
+        if (fields.verdict === VERDICTS[0] && checks.includes(false)) throw new Error('前 4 项都核对过，才能选「可直接用」。');
+        p.selfReview = {checks,verdict:fields.verdict,note:(fields.note || '').trim(),time:Date.now()};
+        if (p.status !== '已发布') p.status = fields.verdict === VERDICTS[0] ? '已定稿' : fields.verdict === VERDICTS[1] ? '制作中' : p.status;
+        save(); alertUser(fields.verdict === VERDICTS[0] ? '已定稿，可以排期发布' : fields.verdict === VERDICTS[1] ? '已退回制作中' : '已记为不采用'); render();
+        return;
+      }
       case 'photo-search': view.q = (fields.q || '').trim(); render(); return;
       case 'photo-note': {
         const saved = await bridge('/warehouse/photos/'+form.dataset.id,{note:fields.note || ''});
@@ -2117,7 +2216,7 @@ document.addEventListener('submit', async event => {
       case 'ip-replica': {
         const item = ipStore?.benchmarks.find(entry => entry.id === form.dataset.id);
         if (!item) throw new Error('找不到这个对标，请刷新后再试。');
-        const job = await bridge('/jobs',{kind:'ip-replica',benchmarkId:item.id,topic:fields.topic || '',form:fields.form,brief:fields.brief || ''});
+        const job = await bridge('/jobs',{kind:'ip-replica',benchmarkId:item.id,topic:fields.topic || '',form:fields.form,brief:withReviewNotes(fields.brief || '')});
         data.ipReplicas.push({jobId:job.id,status:'pending',benchmark:item.name,topic:fields.topic || '',form:fields.form,time:Date.now()});
         save(); dialog.close(); alertUser('已交给 Claude 复刻，跟它说一声「跑复刻」'); render();
         return;
@@ -2129,7 +2228,7 @@ document.addEventListener('submit', async event => {
       case 'replica': {
         const note = noteStore.library?.notes.find(entry => entry.id === form.dataset.id);
         if (!note) throw new Error('找不到这篇笔记，请刷新后再试。');
-        const job = await bridge('/jobs',{kind:'replica',noteId:note.id,brief:fields.brief || ''});
+        const job = await bridge('/jobs',{kind:'replica',noteId:note.id,brief:withReviewNotes(fields.brief || '')});
         data.replicas[note.id] = {jobId:job.id,status:'pending',title:note.title,url:note.url || '',brief:fields.brief || '',time:Date.now()};
         save(); noteStore.library = null; dialog.close();
         alertUser('已交给 Claude 复刻，跟它说一声「跑复刻」');
